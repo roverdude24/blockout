@@ -1324,7 +1324,7 @@ function mountCurveEditor(root, { updateKey, keys, onToggle, anchor }) {
     const points = (b) => (Array.isArray(b) && b.length > 4 ? ` · ${(b.length - 4) / 6} point${b.length === 10 ? '' : 's'}` : '');
     nameEl.textContent = live ? (live.length === 4 ? live.map((n) => n.toFixed(2)).join(', ') : `custom${points(live)}`)
       : pn && pn !== current ? pn : current + (current === 'custom' ? points(tg.ease) : '')
-        + (!live && !(pn && pn !== current) && tg?.kind === 'segment' && tg.key.shudder && !isCut(tg.key) ? ' + shudder' : '');
+      + (!live && !(pn && pn !== current) && tg?.kind === 'segment' && tg.key.shudder && !isCut(tg.key) ? ' + shudder' : '');
     nameEl.classList.toggle('is-preview', !live && !!pn && pn !== current);
   };
 
