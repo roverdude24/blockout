@@ -90,14 +90,49 @@ export function mountPrompt(root, { viewport, corner, beside }) {
   }
 
   // ---------- composer ----------
-  const input = h('textarea.chat-input', { rows: 1, placeholder: 'Ask your agent…', spellcheck: false, 'aria-label': 'Message your agent' });
+  const input = h('textarea.chat-input', { rows: 1, placeholder: 'Ask your agent…  (/ for commands)', spellcheck: false, 'aria-label': 'Message your agent' });
   const send = h('button.cc-btn.cc-btn--primary.cc-btn--icon.chat-send', { type: 'button', title: 'Send (Enter) · new line (Shift+Enter)', disabled: true }, icon('send'));
   const fileInput = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif,.glb,model/gltf-binary', multiple: true, hidden: true });
   const attachBtn = h('button.cc-btn.cc-btn--ghost.cc-btn--icon.chat-attach', { type: 'button', title: 'Add images or .glb models (or paste / drop them)' }, icon('image'));
   const tray = h('div.chat-tray', { hidden: true });
+  // Slash commands: type "/" at the start of a message to pick one. A picked command shows as a chip above the text
+  // and applies to that message only. /detail = High detail: the agent builds a detailed model, then reviews it from
+  // every side and fixes it before replying (the server holds its reply to that).
+  const COMMANDS = [
+    { cmd: '/detail', alias: ['/hd', '/high-detail'], label: 'High detail', icon: 'sparkle',
+      about: 'Takes longer: builds a detailed model and checks it from every side before replying' },
+  ];
+  let highDetail = false;
+  const modeChip = h('div.chat-mode', { hidden: true });
+  const cmdMenu = h('div.chat-cmds', { hidden: true, role: 'listbox', 'aria-label': 'Commands' });
+  let cmdMatches = [], cmdIndex = 0;
+  function setDetail(on) {
+    highDetail = on;
+    modeChip.hidden = !on;
+    modeChip.replaceChildren(...(on ? [icon('sparkle'), h('span', {}, 'High detail'),
+      h('button.chat-mode-x', { type: 'button', title: 'Remove', 'aria-label': 'Remove High detail', onClick: () => { setDetail(false); input.focus(); } }, icon('close'))] : []));
+    modeChip.title = on ? COMMANDS[0].about : '';
+  }
+  const findCmd = (word) => COMMANDS.find((c) => c.cmd === word || c.alias.includes(word));
+  function renderCmds() {
+    const m = /^\/(\S*)$/.exec(input.value);
+    cmdMatches = m ? COMMANDS.filter((c) => [c.cmd, ...c.alias].some((w) => w.startsWith('/' + m[1].toLowerCase()))) : [];
+    cmdIndex = Math.min(cmdIndex, Math.max(0, cmdMatches.length - 1));
+    cmdMenu.hidden = !cmdMatches.length;
+    cmdMenu.replaceChildren(...cmdMatches.map((c, i) => h('button.chat-cmd', {
+      type: 'button', role: 'option', 'aria-selected': String(i === cmdIndex),
+      onMousedown: (e) => e.preventDefault(), onClick: () => pickCmd(c),
+    }, h('span.chat-cmd-name', {}, icon(c.icon), c.cmd, h('span.chat-cmd-label', {}, c.label)), h('span.chat-cmd-about', {}, c.about))));
+  }
+  function pickCmd(c) {
+    if (c.cmd === '/detail') setDetail(true);
+    input.value = '';
+    input.dispatchEvent(new Event('input'));
+    input.focus();
+  }
   // A note above the composer when a button elsewhere started a request here (store.emit('compose', { text, hint })).
   const hint = h('div.chat-hint', { hidden: true, role: 'note' });
-  const composer = h('div.chat-composer', {}, hint, h('div.chat-input-row', {}, h('div.chat-input-col', {}, tray, input), attachBtn, send), fileInput);
+  const composer = h('div.chat-composer', {}, hint, cmdMenu, h('div.chat-input-row', {}, h('div.chat-input-col', {}, tray, modeChip, input), attachBtn, send), fileInput);
 
   // Past chats: "New chat" archives the conversation on the server; this view lists them and reads one back.
   const past = h('div.chat-past', { hidden: true });
@@ -215,20 +250,26 @@ export function mountPrompt(root, { viewport, corner, beside }) {
 
   const readyFiles = () => attachments.filter((a) => a.file);
   async function submit() {
-    const text = input.value.trim();
+    let text = input.value.trim();
+    // a command typed out in full ("/detail a red car") works without picking it from the menu
+    const lead = /^(\/\S+)(?:\s+|$)/.exec(text);
+    if (lead && findCmd(lead[1].toLowerCase())) { pickCmd(findCmd(lead[1].toLowerCase())); text = text.slice(lead[0].length).trim(); input.value = text; }
+    if (!text && highDetail && !readyFiles().length) return;
     if (attachments.some((a) => a.pending)) return;
     const ready = readyFiles();
     if (!text && !ready.length) return;
     if (view !== 'current') showCurrent();
     const sent = attachments;
-    input.value = ''; attachments = []; renderTray();
+    const detail = highDetail;
+    input.value = ''; attachments = []; renderTray(); setDetail(false); renderCmds();
     hint.hidden = true;
     const res = await store.post('/api/prompt', {
       text, context: context(),
       images: ready.filter((a) => a.kind !== 'model').map((a) => a.file),
       models: ready.filter((a) => a.kind === 'model').map((a) => ({ file: a.file, name: a.name })),
+      ...(detail ? { detail: 'high' } : {}),
     });
-    if (!res.ok) { input.value = text; attachments = sent; renderTray(); return; }
+    if (!res.ok) { input.value = text; attachments = sent; renderTray(); setDetail(detail); return; }
     for (const a of sent) if (a.preview) URL.revokeObjectURL(a.preview);
   }
   // Start a request for the user: open the chat, put the text in the composer (in front of a draft) and show
@@ -253,8 +294,21 @@ export function mountPrompt(root, { viewport, corner, beside }) {
   input.addEventListener('input', autosize);
   input.addEventListener('input', () => { if (!input.value) hint.hidden = true; });
   new ResizeObserver(() => { if (input.value) autosize(); }).observe(composer); // rewrap when the panel width changes
+  input.addEventListener('input', renderCmds);
+  input.addEventListener('blur', () => { cmdMenu.hidden = true; });
+  input.addEventListener('focus', renderCmds);
   input.addEventListener('keydown', (e) => {
     e.stopPropagation();
+    if (!cmdMenu.hidden && cmdMatches.length) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        cmdIndex = (cmdIndex + (e.key === 'ArrowDown' ? 1 : cmdMatches.length - 1)) % cmdMatches.length;
+        renderCmds(); return;
+      }
+      if ((e.key === 'Enter' && !e.shiftKey && !e.isComposing) || e.key === 'Tab') { e.preventDefault(); pickCmd(cmdMatches[cmdIndex]); return; }
+      if (e.key === 'Escape') { e.preventDefault(); cmdMenu.hidden = true; return; }
+    }
+    if (e.key === 'Backspace' && highDetail && input.selectionStart === 0 && input.selectionEnd === 0) { e.preventDefault(); setDetail(false); return; }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
     if (e.key === 'Escape') input.blur();
   });
@@ -289,7 +343,7 @@ export function mountPrompt(root, { viewport, corner, beside }) {
       ...(imgs.length ? [h('div.chat-imgs', {}, ...imgs)] : []),
       ...(models.length ? [h('div.chat-models', {}, ...models)] : []),
       ...(p.text ? [h('div.chat-bubble', {}, p.text)] : []),
-      ...(st ? [h('div.chat-foot', {}, st)] : []));
+      ...(p.detail === 'high' || st ? [h('div.chat-foot', {}, ...(p.detail === 'high' ? [h('span.chat-detail-tag', {}, icon('sparkle'), 'High detail')] : []), ...(st ? [st] : []))] : []));
     return el;
   }
   const newCard = (m, answered) => askCard(m, { answered, upload: uploadImage, post: (route, body) => store.post(route, body), context, onChange: () => { if (nearEnd()) scrollToEnd(); } });
