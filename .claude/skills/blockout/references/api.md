@@ -78,6 +78,9 @@ shot's timeline without switching (CLI: `--shot <id>`). `anim.*` times are shot 
 
 ### Primitives (pivot at bottom centre)
 
+Freeform shapes (roundbox, extrude, lathe, tube, loft) are for High detail models. Their points are metres in the
+object's own space and the pivot is its origin, so points with y >= 0 stand on the ground.
+
 | type | params (defaults) | `size` order |
 |---|---|---|
 | box | w 1, h 1, d 1 | w,h,d |
@@ -91,6 +94,11 @@ shot's timeline without switching (CLI: `--shot <id>`). `anim.*` times are shot 
 | ramp | w 1, h 1, d 2 (rises toward −z) | w,h,d |
 | stairs | w 1, h 1, d 1.5, steps 6 (rise toward −z) | w,h,d |
 | arch | w 2, h 2.5, d 0.5, t 0.4 (doorway, wall thickness t) | w,h,d |
+| roundbox | w 1, h 1, d 1, r 0.1 (edge and corner radius) | w,h,d,r |
+| extrude | pts `[[x,y],…]` (2D outline in x/y, y up, 3+ points), d 0.2 (depth along z, centred), bevel 0 (m), smooth 0 (1 = curve through the points) | d |
+| lathe | pts `[[r,y],…]` (profile spun round y), seg 48 | — |
+| tube | pts `[[x,y,z],…]` (smooth path, 2+ points), r 0.03, closed 0 | r |
+| loft | sections, each `{z, w, h, y?, r?}` (rounded rectangle: bottom at y, corner radius r) or `{z, pts:[[x,y],…]}` (same point count in every section; don't mix kinds), 2+ sections sorted by z; steps 6 (smoothing between sections), caps 1 | — |
 | person | body male\|female\|child (default male), h = standing height (default 1.8 / 1.65 / 1.3 by body), detail high\|low (unset: env.people), pose (default stand; `canvas poses` lists them: walk run sit sit-floor crouch kneel lie lean point wave arms-crossed hands-on-hips reach-up phone), joints `{"kneeL": 90, "shoulderR": [80, 0, 10]}` (degrees, on top of the pose; CLI `--joints "kneeL=90 shoulderR=80,0,10"`). A posed person is always the mannequin; its lowest point is on its pivot, hips over it; faces +z | h |
 | model | file (a `.glb` in the scene's `models/`, from `canvas import`), offset 0 (action time where its first clip starts), speed 1, length and h (clip seconds and height, measured at upload; descriptive). Size it with `scale` | — |
 
@@ -128,6 +136,18 @@ shot A's last (hold) key.
 with the audio track mixed in; `--shot <id>` for one shot); `snapshot`, `storyboard` and `export` take `--shot <id>`,
 `audio --beats [--json]` and `audio --fit` (the tab decodes the file).
 
+`inspect <ids or prefix-> [--close id[,id]] [--t s] [--width 520] [--no-figure] [--out file]` renders one asset on its own
+(everything else hidden) on one sheet: front (+z), back (-z), side (+x), side (-x), a high 3/4 and the top, each framed tight on
+its bounding box, plus a close-up per `--close` id, with a 1.8 m figure at its back-left corner for scale. A token ending in
+`-` or `*` is a prefix. Prints the PNG path, the size (x × y × z m), the lowest point, parts that touch nothing below them
+("may be floating") and parts below the ground. RPC `inspect` takes `{ ids, close?, t?, width?, figure?, shot? }`.
+
+High detail prompts (`detail: high`, sent with the `/detail` command in the chat) get a Review card when taken. Each `inspect` adds a
+pass to it; `canvas review "problem | problem" | "no problems" [--reply <promptId>]` writes up the latest pass;
+`canvas review --skip "why"` ends the review without finishing it (the card says so). `canvas say` (final, not `--working`)
+on that prompt is refused with 409 until there are at least 2 passes, each written up, and the last came after the last
+scene change; a prompt that changed nothing needs no review. The card is a running job for the Stop hook.
+
 `canvas import <file.glb> [--name n] [--pos x,y,z] [--rot x,y,z] [--scale s] [--offset s] [--speed v] [--fit]` uploads a GLB
 (`POST /api/model`) and adds it as a `model` object, drawn with its own materials. Its first animation clip plays on the
 action time: from `offset`, at `speed`, holding its first frame before and its last frame after. `--fit` makes the active
@@ -135,6 +155,7 @@ shot as long as the clip. Move, rotate and scale it like any object (`canvas set
 In the browser, a `.glb` dropped on the canvas is uploaded and added where the camera is focused (the first upward
 surface below the aim point, else the ground). One dropped in the chat is uploaded to `models/` but not added: the prompt
 carries `models: [{ file, name, path, url }]` (`POST /api/prompt` takes `models: [{ file, name }]`, files already in `models/`).
+A prompt sent with "High detail" on carries `detail: "high"` (`POST /api/prompt` takes `detail`).
 
 `canvas audio <file> [--offset s] [--in s] [--out s] [--volume v] [--mute on|off] [--show-beats on|off] [--fit]` uploads and sets the audio track;
 `canvas audio` alone prints it; `canvas audio --clear` removes it.
@@ -234,10 +255,11 @@ removes one. Never read the secrets file, echo a key or ask the user to type one
 | `POST /api/save/delete` | `{ name }` | `{ name, moved, current }`: the save and its thumbnail move to `saved/.deleted/` |
 | `POST /api/model?name=dancer.glb` | raw GLB bytes | `{ file, name, path, url, bytes, clips: [{ name, length }], height, meshes, skins }`: stored in the scene folder's `models/`; then add it with `{ op: 'add', type: 'model', file }` |
 | `POST /api/audio?name=song.mp3` | raw audio bytes | `{ file, name, path, url }`: stored in the scene folder's `audio/`; then set it with the `audio` op |
-| `POST /api/rpc` | `{ method, params, timeout? }` (methods: camera, state, seek, play, pause, view, select, frame, snapshot, storyboard, export, audio) | `{ ok, result }` |
+| `POST /api/rpc` | `{ method, params, timeout? }` (methods: camera, state, seek, play, pause, view, select, frame, snapshot, storyboard, inspect, export, audio) | `{ ok, result }` |
 | `GET /api/prompt/next?wait=600` | long poll | `{ prompt }` or `{ prompt: null }` on timeout |
 | `POST /api/chat/file?name=render.mp4` | raw bytes of a video or image | `{ file, name, type, url, path }`: for `files` on `/api/say` |
-| `POST /api/say` | `{ text, reply?, done?, files?: [{ file, name? }] }` | the reply, with any attached files |
+| `POST /api/say` | `{ text, reply?, done?, files?: [{ file, name? }] }` | the reply, with any attached files; 409 while a high detail review is unfinished |
+| `POST /api/review` | `{ found: "a \| b" \| [..], reply? }` or `{ skip: "why" }` | writes up the latest inspect pass: `{ pass, clean, found, done, next }` |
 | `POST /api/ask` | `{ title?, questions, reply? }` | a question card in the chat: `{ id, questions }` |
 | `POST /api/ask/answer` | `{ id, answers, cancelled?, context? }` (sent by the tab) | the answers as a prompt: `{ prompt }`; 409 if already answered |
 | `POST /api/progress` | `{ title }` to start, then `{ id, step?, pct?, note?, eta?, steps?, state?: running\|done\|failed }` | `{ id, progress }`: one card in the chat, updated in place |

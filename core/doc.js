@@ -18,6 +18,29 @@ export const PRIMITIVES = {
   ramp: { params: { w: 1, h: 1, d: 2 }, size: ['w', 'h', 'd'], about: 'wedge rising toward −z (stairs, slopes, roofs)' },
   stairs: { params: { w: 1, h: 1, d: 1.5, steps: 6 }, size: ['w', 'h', 'd'], about: 'staircase rising toward −z' },
   arch: { params: { w: 2, h: 2.5, d: 0.5, t: 0.4 }, size: ['w', 'h', 'd'], about: 'doorway / arch, t = wall thickness' },
+  // Freeform shapes, for detailed models (High detail). Points are metres in the object's own space; the pivot is
+  // its origin, so a profile with y >= 0 stands on the ground.
+  roundbox: { params: { w: 1, h: 1, d: 1, r: 0.1 }, size: ['w', 'h', 'd', 'r'], about: 'box with rounded edges and corners of radius r' },
+  extrude: {
+    params: { pts: [[-0.5, 0], [0.5, 0], [0.5, 1], [-0.5, 1]], d: 0.2, bevel: 0, smooth: 0 }, size: ['d'],
+    check: { pts: (v) => normPts(v, 2, 'extrude.pts', 3) },
+    about: 'a 2D outline pts [[x,y],…] (in x/y, y up) pushed d deep along z, centred; bevel rounds its edges (m); smooth 1 draws the outline as a curve through the points',
+  },
+  lathe: {
+    params: { pts: [[0, 0], [0.5, 0], [0.5, 1], [0, 1]], seg: 48 }, size: [],
+    check: { pts: (v) => normPts(v, 2, 'lathe.pts', 2) },
+    about: 'a profile pts [[r,y],…] spun round the y axis (wheels and tyres turned on their side, bottles, lamps, columns, domes)',
+  },
+  tube: {
+    params: { pts: [[0, 0, 0], [0, 1, 0]], r: 0.03, closed: 0 }, size: ['r'],
+    check: { pts: (v) => normPts(v, 3, 'tube.pts', 2) },
+    about: 'a round tube of radius r along a smooth path pts [[x,y,z],…] (pipes, rails, handles, cables, exhausts, frames)',
+  },
+  loft: {
+    params: { sections: [{ z: -0.5, w: 1, h: 1 }, { z: 0.5, w: 1, h: 1 }], steps: 6, caps: 1 }, size: [],
+    check: { sections: (v) => normSections(v) },
+    about: 'a smooth skin through cross-sections along z (car bodies, hulls, fuselages, organic forms). Each section is {z, w, h, y?, r?} (a rounded rectangle: width w, height h, bottom at y, corner radius r) or {z, pts: [[x,y],…]} (all pts sections need the same number of points); steps = smoothing between sections',
+  },
   person: {
     params: { h: null, body: 'male', detail: null, pose: 'stand', joints: null }, size: ['h'],
     choices: { body: ['male', 'female', 'child'], detail: ['high', 'low'], pose: null /* PERSON_POSES, set below */ },
@@ -72,6 +95,27 @@ PRIMITIVES.person.choices.pose = Object.keys(PERSON_POSES);
 //   elbow, knee          bend (0 is straight)
 //   ankle                toes up (+) or pointed (−)
 export const PERSON_JOINTS = ['body', 'spine', 'neck', ...['shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle'].flatMap((j) => [`${j}L`, `${j}R`])];
+
+function normPts(v, dim, what, min) {
+  if (!Array.isArray(v) || v.length < min || v.length > 400) throw new Error(`${what} must be a list of ${min} to 400 points, each [${dim === 2 ? 'x, y' : 'x, y, z'}]`);
+  return v.map((p, i) => {
+    if (!Array.isArray(p) || p.length !== dim || !p.every((x) => Number.isFinite(x))) throw new Error(`${what}[${i}] must be [${dim === 2 ? 'x, y' : 'x, y, z'}] in metres, got ${JSON.stringify(p)}`);
+    return p.map(round);
+  });
+}
+function normSections(v) {
+  if (!Array.isArray(v) || v.length < 2 || v.length > 64) throw new Error('loft.sections must be 2 to 64 sections, each {z, w, h, y?, r?} or {z, pts: [[x,y],…]}');
+  const out = v.map((s, i) => {
+    if (!s || typeof s !== 'object' || !Number.isFinite(s.z)) throw new Error(`loft.sections[${i}] needs a number z (its place along the length)`);
+    if (s.pts != null) return { z: round(s.z), pts: normPts(s.pts, 2, `loft.sections[${i}].pts`, 3) };
+    for (const k of ['w', 'h']) if (!(s[k] > 0)) throw new Error(`loft.sections[${i}].${k} must be above 0`);
+    for (const k of ['y', 'r']) if (s[k] != null && !Number.isFinite(s[k])) throw new Error(`loft.sections[${i}].${k} must be a number`);
+    return { z: round(s.z), w: round(s.w), h: round(s.h), y: round(s.y ?? 0), r: round(Math.max(0, s.r ?? 0)) };
+  });
+  const counts = new Set(out.filter((s) => s.pts).map((s) => s.pts.length));
+  if (counts.size > 1 || (counts.size && out.some((s) => !s.pts))) throw new Error('loft.sections: use either all {w,h} sections or all pts sections with the same number of points');
+  return out;
+}
 
 function normJoints(v) {
   if (v == null) return null;
@@ -153,6 +197,7 @@ const vec3 = (v, name) => {
 };
 const color = (c) => {
   if (c == null) return DEFAULT_COLOR;
+  if (typeof c === 'string' && /^#[0-9a-f]{3}$/i.test(c)) c = '#' + [...c.slice(1)].map((h) => h + h).join('');
   if (typeof c !== 'string' || !/^#[0-9a-f]{6}$/i.test(c)) throw new Error(`color must be "#rrggbb", got ${JSON.stringify(c)}`);
   return c.toLowerCase();
 };
@@ -1040,7 +1085,7 @@ function normTimeline(input) {
 /** One-line description of an object, for agents. */
 export function describe(o) {
   const p = Object.entries(o.params).filter(([k, v]) => v != null && !(k === 'pose' && v === 'stand'))
-    .map(([k, v]) => (k === 'joints' ? `joints="${jointsText(v)}"` : `${k}=${v}`)).join(' ');
+    .map(([k, v]) => (k === 'joints' ? `joints="${jointsText(v)}"` : typeof v === 'object' ? `${k}=${JSON.stringify(v)}` : `${k}=${v}`)).join(' ');
   const r = o.rotation.some((v) => v) ? ` rot=${o.rotation.join(',')}` : '';
   const s = o.scale.some((v) => v !== 1) ? ` scale=${o.scale.join(',')}` : '';
   const a = o.anim?.length ? ` anim: ${o.anim.map((k) => `${k.t}s@${k.position.join(',')}${k.rotation.some((v) => v) ? ` rot=${k.rotation.join(',')}` : ''}`).join(' → ')}` : '';
