@@ -1035,6 +1035,22 @@ function tinyGlb({ clipMax = 2.5, top = 1.7 } = {}) {
   return Buffer.concat([head, body]);
 }
 
+test('freeform shapes: points and sections are checked, short colours expand, describe prints them', () => {
+  const add = (o) => applyOps(createDoc(), { op: 'add', name: 'x', ...o }).doc.objects[0];
+  assert.deepEqual(add({ type: 'roundbox', size: [2, 1, 1, 0.2] }).params, { w: 2, h: 1, d: 1, r: 0.2 });
+  assert.equal(add({ type: 'tube', pts: [[0, 0, 0], [1, 1, 1]], color: '#a3f' }).color, '#aa33ff');
+  assert.throws(() => add({ type: 'extrude', pts: [[0, 0], [1, 0]] }), /3 to 400 points/);
+  assert.throws(() => add({ type: 'extrude', pts: [[0, 0], [1, 0], [1, 'up']] }), /extrude\.pts/);
+  assert.throws(() => add({ type: 'tube', pts: [[0, 0], [1, 1]] }), /tube\.pts/);
+  assert.throws(() => add({ type: 'lathe', pts: 'round' }), /lathe\.pts/);
+  const loft = add({ type: 'loft', sections: [{ z: 1, w: 1, h: 1 }, { z: -1, w: 2, h: 1, y: 0.2, r: 0.1 }] });
+  assert.equal(loft.params.sections.length, 2);
+  assert.throws(() => add({ type: 'loft', sections: [{ z: 0, w: 1, h: 1 }] }), /loft\.sections/);
+  assert.throws(() => add({ type: 'loft', sections: [{ z: 0, w: 1, h: 1 }, { z: 1, pts: [[0, 0], [1, 0], [1, 1]] }] }), /all \{w,h\} sections/);
+  assert.throws(() => add({ type: 'loft', sections: [{ z: 0, pts: [[0, 0], [1, 0], [1, 1]] }, { z: 1, pts: [[0, 0], [1, 0], [1, 1], [0, 1]] }] }), /same number of points/);
+  assert.match(describe(applyOps(createDoc(), { op: 'add', type: 'tube', name: 'rail', pts: [[0, 0, 0], [0, 1, 0]] }).doc.objects[0]), /pts=\[\[0,0,0\],\[0,1,0\]\]/);
+});
+
 test('model op: needs a .glb file name in models/, keeps offset and speed', () => {
   assert.throws(() => applyOps(createDoc(), { op: 'add', type: 'model' }), /needs a file/);
   assert.throws(() => applyOps(createDoc(), { op: 'add', type: 'model', file: '../x.glb' }), /models\/ folder/);

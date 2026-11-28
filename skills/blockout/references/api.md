@@ -78,6 +78,9 @@ shot's timeline without switching (CLI: `--shot <id>`). `anim.*` times are shot 
 
 ### Primitives (pivot at bottom centre)
 
+Freeform shapes (roundbox, extrude, lathe, tube, loft) are for High detail models. Their points are metres in the
+object's own space and the pivot is its origin, so points with y >= 0 stand on the ground.
+
 | type | params (defaults) | `size` order |
 |---|---|---|
 | box | w 1, h 1, d 1 | w,h,d |
@@ -91,6 +94,11 @@ shot's timeline without switching (CLI: `--shot <id>`). `anim.*` times are shot 
 | ramp | w 1, h 1, d 2 (rises toward −z) | w,h,d |
 | stairs | w 1, h 1, d 1.5, steps 6 (rise toward −z) | w,h,d |
 | arch | w 2, h 2.5, d 0.5, t 0.4 (doorway, wall thickness t) | w,h,d |
+| roundbox | w 1, h 1, d 1, r 0.1 (edge and corner radius) | w,h,d,r |
+| extrude | pts `[[x,y],…]` (2D outline in x/y, y up, 3+ points), d 0.2 (depth along z, centred), bevel 0 (m), smooth 0 (1 = curve through the points) | d |
+| lathe | pts `[[r,y],…]` (profile spun round y), seg 48 | — |
+| tube | pts `[[x,y,z],…]` (smooth path, 2+ points), r 0.03, closed 0 | r |
+| loft | sections, each `{z, w, h, y?, r?}` (rounded rectangle: bottom at y, corner radius r) or `{z, pts:[[x,y],…]}` (same point count in every section; don't mix kinds), 2+ sections sorted by z; steps 6 (smoothing between sections), caps 1 | — |
 | person | body male\|female\|child (default male), h = standing height (default 1.8 / 1.65 / 1.3 by body), detail high\|low (unset: env.people), pose (default stand; `canvas poses` lists them: walk run sit sit-floor crouch kneel lie lean point wave arms-crossed hands-on-hips reach-up phone), joints `{"kneeL": 90, "shoulderR": [80, 0, 10]}` (degrees, on top of the pose; CLI `--joints "kneeL=90 shoulderR=80,0,10"`). A posed person is always the mannequin; its lowest point is on its pivot, hips over it; faces +z | h |
 | model | file (a `.glb` in the scene's `models/`, from `canvas import`), offset 0 (action time where its first clip starts), speed 1, length and h (clip seconds and height, measured at upload; descriptive). Size it with `scale` | — |
 

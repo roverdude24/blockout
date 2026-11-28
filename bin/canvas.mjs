@@ -208,6 +208,8 @@ const vec = (v, n = 3) => {
   if (parts.length === 1 && n === 3) return num(parts[0]);
   return parts.map(num);
 };
+// Freeform shapes take points as JSON: --pts '[[0,0],[1,0],[1,1]]', --sections '[{"z":0,"w":1,"h":1}, …]'.
+const jsonFlag = (k, v) => { try { return JSON.parse(v); } catch { throw new Error(`--${k} is not valid JSON: ${v}`); } };
 const bool = (v) => v === true || ['on', 'true', '1', 'yes'].includes(String(v).toLowerCase());
 const easeArg = (v) => (/^[a-z]/i.test(String(v)) ? String(v) : vec(v, 4));
 
@@ -266,7 +268,8 @@ function objectFields(flags, type) {
     const allParams = new Set(Object.values(PRIMITIVES).flatMap((p) => Object.keys(p.params)));
     if (!allParams.has(k)) throw new Error(`unknown flag --${k}`);
     const isText = Object.values(PRIMITIVES).some((p) => p.choices?.[k] || p.strings?.[k]);
-    o[k] = k === 'joints' ? parseJoints(v) : v === 'null' ? null : isText ? String(v) : num(v);
+    o[k] = k === 'joints' ? parseJoints(v) : v === 'null' ? null : isText ? String(v)
+      : /^\s*[[{]/.test(String(v)) ? jsonFlag(k, v) : num(v);
   }
   if (type && o.position == null) o.position = [0, 0, 0];
   return o;
@@ -306,13 +309,17 @@ function shudderArg(flags) {
 const keyRef = (s) => (/^\d+$/.test(s) ? { index: Number(s) } : { id: s });
 
 // Sent with every prompt the user marked "High detail", so the loop reaches the agent with the prompt itself.
-const HIGH_DETAIL = `detail: HIGH. The user switched on High detail: take your time and build a highly detailed model, then review it until it is right.
-  1. Plan before building: the real proportions and a parts list by sub-assembly (a hero asset is usually 40 to 150 primitives:
-     chamfers and trims, panel lines, handles, hinges, lights, frames, legs, small props). One id prefix for the asset, e.g. van-.
-  2. Build it one sub-assembly per canvas ops batch (helpers: skills/blockout/references/orchestration.md for big multi-part builds).
+const HIGH_DETAIL = `detail: HIGH. The user switched on High detail: build a highly detailed, realistic model and review it until it is right.
+  The usual blockout rules are OFF for this asset: it does not have to be boxes, grey or simple. Match the real shapes and colours.
+  1. Plan: real proportions, then a parts list by sub-assembly (a hero asset is usually 40 to 150 parts). One id prefix, e.g. van-.
+  2. Shape it with the freeform types, not stacked boxes: loft (smooth skin through cross-sections: car bodies, hulls, cabs),
+     extrude (any 2D outline pushed to a depth, with bevel and smooth curves: wings, panels, brackets, window frames),
+     lathe (profile spun round: tyres, rims, lamps, bottles), tube (pipes, rails, handles, exhausts, frames along a curve),
+     roundbox (rounded edges). Add trims, panel lines, lights, glass, handles, small props. Use real colours (#rgb is fine).
+     One sub-assembly per canvas ops batch (big multi-part builds: skills/blockout/references/orchestration.md).
   3. Review loop: canvas inspect <prefix> [--close <small part>] → open the PNG → canvas review "what is wrong | …" (or "no problems")
-     → fix it → inspect again. Look for floating or sunken parts, gaps, overlaps poking through, wrong scale against the 1.8 m figure,
-     missing parts, and anything that reads wrong from one side only.
+     → fix it → inspect again. Look for blocky silhouettes that should be curved, floating or sunken parts, gaps, overlaps poking
+     through, wrong scale against the 1.8 m figure, missing parts, and anything that reads wrong from one side only.
   4. The chat shows each pass on a Review card. Your final canvas say is refused until you have done at least 2 passes, written each up,
      and the last inspect came after your last change.`;
 

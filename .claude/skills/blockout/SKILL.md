@@ -66,10 +66,23 @@ Most of the time goes into round trips, so do as much per step as you can:
 
 ## 2c. High detail: build it properly, then review it from every side
 
-A prompt the user sent with the composer's **High detail** pill on arrives with a `detail: HIGH` line. Take your
-time: plan the real proportions and a parts list by sub-assembly (a hero asset is often 40 to 150 primitives: trims,
-chamfers, panel lines, handles, hinges, lights, frames), give the asset one id prefix (`van-`), and build it one
-sub-assembly per `canvas ops` batch. Then review it in passes:
+A prompt the user sent with the composer's **High detail** pill on arrives with a `detail: HIGH` line. The
+blockout rules in section 3 (grey, simple primitives) are **off** for that asset: make it look like the real thing,
+with real shapes and colours. Take your time: plan the real proportions and a parts list by sub-assembly (a hero
+asset is often 40 to 150 parts: trims, panel lines, handles, hinges, lights, glass, frames), give the asset one id
+prefix (`van-`), and build it one sub-assembly per `canvas ops` batch.
+
+Shape it with the freeform types rather than stacked boxes (full params in `references/api.md`):
+
+- `loft`: a smooth skin through cross-sections along z, for car bodies, hulls, cabs, fuselages.
+  `{"op":"add","type":"loft","name":"van-body","sections":[{"z":-2.2,"w":1.8,"h":0.9,"y":0.35,"r":0.15},{"z":0,"w":1.9,"h":1.7,"y":0.3,"r":0.3},…]}`
+- `extrude`: any 2D outline (x/y) pushed `d` deep along z, with `bevel` and `smooth: 1` for curves: wings, panels, brackets.
+- `lathe`: a profile `[[r,y],…]` spun round y: tyres and rims (turn on their side with `rotation [0,0,90]`), lamps, bottles.
+- `tube`: a round tube of radius `r` along a curve `[[x,y,z],…]`: pipes, rails, handles, exhausts, cables.
+- `roundbox`: a box with rounded edges (`r`), for anything that should not have sharp corners.
+
+From the CLI, pass points as JSON: `canvas add tube --name van-rail --pts '[[0,1,0],[1,1.2,0]]' --r 0.02`. Then
+review it in passes:
 
 ```bash
 canvas inspect van- --close van-mirror-l   # the asset alone from 6 angles (+ close-ups), with a 1.8 m figure
@@ -91,7 +104,8 @@ want to check one object properly.
   so `--pos x,0,z` stands it on the ground. Stack by adding the height of what is below.
 - Rotations are degrees (`--rot 0,45,0` turns around the vertical axis). `--scale` multiplies size.
 - Types: `box(w,h,d) sphere(r) cylinder(r,h,rTop) cone(r,h) pyramid(w,h,d) capsule(r,h) torus(r,tube)
-  plane(w,d) ramp(w,h,d) stairs(w,h,d,steps) arch(w,h,d,t) person(h,body,detail,pose,joints)`. `--size a,b,c` fills the
+  plane(w,d) ramp(w,h,d) stairs(w,h,d,steps) arch(w,h,d,t) person(h,body,detail,pose,joints)`, plus the freeform
+  `roundbox(w,h,d,r) extrude(pts,d,bevel,smooth) lathe(pts,seg) tube(pts,r,closed) loft(sections,steps,caps)` (section 2c). `--size a,b,c` fills the
   main params in that order.
 - Use `person` (faces +z) for people and as a scale reference. `--body male|female|child` picks the
   body (default male); height defaults to 1.8 / 1.65 / 1.3 m, or set `--h`. Mix bodies in crowds and
@@ -112,7 +126,7 @@ want to check one object properly.
   forward, raise out, twist), elbow/knee L|R (bend), ankle L|R (toes up). L/R are the figure's own sides.
   Always snapshot a posed person close up and fix what reads wrong before replying.
 - Give objects meaningful names (`--name hero-car`); the name becomes the id.
-- Keep blockouts grey (default `#d8d4cc`). Use colour only to tell the subject apart from the set
+- Keep blockouts grey (default `#d8d4cc`) unless the prompt is High detail. Use colour only to tell the subject apart from the set
   (one or two muted colours), because the video model reads colour and shape.
 - Large sets: ground-level `plane`s for roads/water, `box`es for buildings, repeat with `dup --offset`.
 
