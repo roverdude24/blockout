@@ -66,7 +66,7 @@ Most of the time goes into round trips, so do as much per step as you can:
 
 ## 2c. High detail: build it properly, then review it from every side
 
-A prompt the user sent with the composer's **High detail** pill on arrives with a `detail: HIGH` line. The
+A prompt the user sent with the `/detail` command (**High detail**) arrives with a `detail: HIGH` line. The
 blockout rules in section 3 (grey, simple primitives) are **off** for that asset: make it look like the real thing,
 with real shapes and colours. Take your time: plan the real proportions and a parts list by sub-assembly (a hero
 asset is often 40 to 150 parts: trims, panel lines, handles, hinges, lights, glass, frames), give the asset one id

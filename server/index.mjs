@@ -297,7 +297,7 @@ export function startServer({ port = 5317, host = '127.0.0.1', scene, quiet = fa
     .map((p) => ({ id: p.id, title: p.title, ...(p.auto ? { auto: true, note: p.note } : {}), ...(p.review ? { review: p.review.prompt, passes: p.review.passes.length } : {}), startedAt: p.startedAt, updatedAt: p.updatedAt || p.startedAt }));
 
   // ---------- high detail: build, then review from every side until a look finds nothing ----------
-  // A prompt sent with the composer's "High detail" pill gets a Review card when the agent takes it. Each
+  // A prompt sent with the `/detail` command in the chat gets a Review card when the agent takes it. Each
   // `canvas inspect` adds a pass (its sheet shows on the card), `canvas review "…"` records what the agent saw
   // on it, and the agent's final reply is refused until there are MIN_PASSES passes, each one written up,
   // and the last one came after the last change to the scene. The card counts as a running job, so the

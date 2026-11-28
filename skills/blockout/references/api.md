@@ -142,7 +142,7 @@ its bounding box, plus a close-up per `--close` id, with a 1.8 m figure at its b
 `-` or `*` is a prefix. Prints the PNG path, the size (x × y × z m), the lowest point, parts that touch nothing below them
 ("may be floating") and parts below the ground. RPC `inspect` takes `{ ids, close?, t?, width?, figure?, shot? }`.
 
-High detail prompts (`detail: high`, the composer's "High detail" pill) get a Review card when taken. Each `inspect` adds a
+High detail prompts (`detail: high`, sent with the `/detail` command in the chat) get a Review card when taken. Each `inspect` adds a
 pass to it; `canvas review "problem | problem" | "no problems" [--reply <promptId>]` writes up the latest pass;
 `canvas review --skip "why"` ends the review without finishing it (the card says so). `canvas say` (final, not `--working`)
 on that prompt is refused with 409 until there are at least 2 passes, each written up, and the last came after the last

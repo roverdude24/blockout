@@ -309,7 +309,7 @@ function shudderArg(flags) {
 const keyRef = (s) => (/^\d+$/.test(s) ? { index: Number(s) } : { id: s });
 
 // Sent with every prompt the user marked "High detail", so the loop reaches the agent with the prompt itself.
-const HIGH_DETAIL = `detail: HIGH. The user switched on High detail: build a highly detailed, realistic model and review it until it is right.
+const HIGH_DETAIL = `detail: HIGH. The user asked for High detail (/detail): build a highly detailed, realistic model and review it until it is right.
   The usual blockout rules are OFF for this asset: it does not have to be boxes, grey or simple. Match the real shapes and colours.
   1. Plan: real proportions, then a parts list by sub-assembly (a hero asset is usually 40 to 150 parts). One id prefix, e.g. van-.
   2. Shape it with the freeform types, not stacked boxes: loft (smooth skin through cross-sections: car bodies, hulls, cabs),
