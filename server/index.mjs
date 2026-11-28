@@ -100,6 +100,7 @@ export function startServer({ port = 5317, host = '127.0.0.1', scene, quiet = fa
     doc = createDoc();
   }
   let rev = 0;
+  let sceneRev = 0; // counts only real scene changes (not bookkeeping amends): what a high detail review compares against
   const undo = [], redo = [];
   let lastWritten = '';
   const persist = () => {
@@ -136,7 +137,7 @@ export function startServer({ port = 5317, host = '127.0.0.1', scene, quiet = fa
     doc = next; rev++;
     persist();
     broadcast('doc', { doc, rev, source, label });
-    if (!amend) reviewDocChanged();
+    if (!amend) { sceneRev++; reviewDocChanged(); }
   }
 
   // Agents may also edit scene.json by hand: pick that up.
@@ -311,8 +312,9 @@ export function startServer({ port = 5317, host = '127.0.0.1', scene, quiet = fa
   function startReview(pr) {
     if (pr.detail !== 'high' || reviewFor(pr.id)) return;
     endAutoCards();
+    for (const old of reviewCards()) endReview(old, 'Replaced by your next request'); // one review at a time
     const now = Date.now();
-    postProgress({ id: `g${now.toString(36)}${crypto.randomBytes(2).toString('hex')}`, title: 'High detail', state: 'running', steps: REVIEW_STEPS, step: 1, note: 'Planning the parts', review: { prompt: pr.id, startRev: rev, passes: [] }, startedAt: now, updatedAt: now });
+    postProgress({ id: `g${now.toString(36)}${crypto.randomBytes(2).toString('hex')}`, title: 'High detail', state: 'running', steps: REVIEW_STEPS, step: 1, note: 'Planning the parts', review: { prompt: pr.id, startRev: sceneRev, passes: [] }, startedAt: now, updatedAt: now });
   }
   function reviewDocChanged() {
     for (const p of reviewCards()) {
@@ -322,22 +324,26 @@ export function startServer({ port = 5317, host = '127.0.0.1', scene, quiet = fa
       if (note !== p.note || step !== p.step) reviewUpdate(p, { step, note });
     }
   }
-  function recordInspect(result) {
-    const cards = reviewCards();
-    for (const p of cards) {
-      const passes = [...p.review.passes, { n: p.review.passes.length + 1, at: Date.now(), rev, url: result.url, path: result.path, views: result.views?.length || 0, floating: result.floating?.length || 0, found: null }];
-      reviewUpdate(p, { step: 3, note: `Pass ${passes.length} · looking from ${result.views?.length || 6} angles`, review: { passes } });
-    }
+  // A pass is stamped with the scene as it was when the inspect was sent. A new inspect replaces a latest
+  // pass that was never written up, so passes are always: written, written, …, latest.
+  function recordInspect(result, sentRev) {
+    const p = reviewCards().at(-1);
+    if (!p) return null;
+    const prev = p.review.passes, last = prev.at(-1);
+    const keep = last && last.found == null ? prev.slice(0, -1) : prev;
+    const passes = [...keep, { n: keep.length + 1, at: Date.now(), rev: sentRev, url: result.url, path: result.path, views: result.views?.length || 0, floating: result.floating?.length || 0, found: null }];
+    reviewUpdate(p, { step: 3, note: `Pass ${passes.length} · looking from ${result.views?.length || 6} angles`, review: { passes } });
+    return { pass: passes.length, min: MIN_PASSES };
   }
   // Why the agent may not finish this review yet, or null when it may.
   function reviewBlock(p) {
     const r = p.review, passes = r.passes, last = passes.at(-1);
-    if (rev === r.startRev) return null; // nothing was built or changed (a question, an answer): no review to do
+    if (sceneRev === r.startRev) return null; // nothing was built or changed (a question, an answer): no review to do
     const how = 'canvas inspect <ids or prefix> (open the PNG it prints), then canvas review "what is wrong | …" (or "no problems"), fix it, and inspect again';
     if (passes.length < MIN_PASSES) return `high detail: ${passes.length} review pass${passes.length === 1 ? '' : 'es'} so far, at least ${MIN_PASSES} are needed. Run ${how}.`;
     const unwritten = passes.filter((x) => !x.found).map((x) => x.n);
     if (unwritten.length) return `high detail: write up what you saw on pass ${unwritten.join(', ')}: canvas review "what is wrong | …" (or "no problems"). Then fix it and inspect again.`;
-    if (last.rev !== rev) return `high detail: the scene changed after your last look (pass ${last.n}). Inspect again and write it up (${how}) so the last pass checks your fixes.`;
+    if (last.rev !== sceneRev) return `high detail: the scene changed after your last look (pass ${last.n}). Inspect again and write it up (${how}) so the last pass checks your fixes.`;
     return null;
   }
   function endReview(p, note, state = 'done') {
@@ -472,13 +478,13 @@ export function startServer({ port = 5317, host = '127.0.0.1', scene, quiet = fa
     },
     'POST /api/undo': (req, res) => {
       if (!undo.length) return json(res, 200, { ok: false, error: 'nothing to undo' });
-      redo.push(doc); doc = undo.pop(); rev++; persist(); reviewDocChanged();
+      redo.push(doc); doc = undo.pop(); rev++; persist(); sceneRev++; reviewDocChanged();
       broadcast('doc', { doc, rev, source: 'undo' });
       json(res, 200, { ok: true, rev });
     },
     'POST /api/redo': (req, res) => {
       if (!redo.length) return json(res, 200, { ok: false, error: 'nothing to redo' });
-      undo.push(doc); doc = redo.pop(); rev++; persist(); reviewDocChanged();
+      undo.push(doc); doc = redo.pop(); rev++; persist(); sceneRev++; reviewDocChanged();
       broadcast('doc', { doc, rev, source: 'redo' });
       json(res, 200, { ok: true, rev });
     },
@@ -554,11 +560,11 @@ export function startServer({ port = 5317, host = '127.0.0.1', scene, quiet = fa
       const { method, params, timeout } = await readJson(req);
       touchAgent();
       try {
+        const sentRev = sceneRev;
         const result = await rpc(method, params, timeout || 30000);
         if (method === 'inspect' && result?.path) {
-          recordInspect(result);
-          const p = reviewCards()[0];
-          if (p) result.review = { pass: p.review.passes.length, min: MIN_PASSES };
+          const r = recordInspect(result, sentRev);
+          if (r) result.review = r;
         }
         json(res, 200, { ok: true, result });
       }
@@ -748,7 +754,8 @@ export function startServer({ port = 5317, host = '127.0.0.1', scene, quiet = fa
       let ask;
       try { ask = normalizeAsk(body); } catch (e) { return json(res, 400, { ok: false, error: e.message }); }
       const taken = prompts.filter((x) => x.status === 'taken');
-      const reply = body.reply || (taken.length === 1 ? taken[0].id : undefined);
+      const openReviews = reviewCards();
+      const reply = body.reply || (taken.length === 1 ? taken[0].id : openReviews.length === 1 ? openReviews[0].review.prompt : undefined);
       ask.id = `q${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`;
       const entry = { from: 'agent', kind: 'ask', text: ask.title || ask.questions[0].q, ask, reply, at: Date.now() };
       appendLog(entry);

@@ -145,7 +145,7 @@ export function createRenderer(viewport) {
     ].map(([label, d]) => ({ label, ...fit(fitBox, d) }));
     for (const id of closeIds) {
       const b = boxes.get(id);
-      if (b) views.push({ label: `close: ${id}`, ...fit(b.clone().expandByScalar(Math.max(0.4, b.getSize(new THREE.Vector3()).length())), [0.9, 0.6, 1], 1.1) });
+      if (b) views.push({ label: `close: ${id}`, only: new Set([...want, id]), ...fit(b.clone().expandByScalar(Math.max(0.4, b.getSize(new THREE.Vector3()).length())), [0.9, 0.6, 1], 1.1) });
     }
 
     const cols = 3, cw = width, ch = Math.round(width / A), gap = 6, head = 28;
@@ -158,7 +158,7 @@ export function createRenderer(viewport) {
     const dims = `${size.x.toFixed(2)} × ${size.y.toFixed(2)} × ${size.z.toFixed(2)} m`;
     g.fillText(`inspect ${ids.join(' ')} · ${want.length} objects · ${dims} (x × y × z)${extra.length ? ' · figure 1.8 m' : ''}`, gap + 2, head / 2 + 2);
     views.forEach((v, i) => {
-      const frame = viewport.renderShot(t, cw * 2, ch * 2, { from: v.from, target: v.target, up: v.up, fov, only, extra, timeline: tl });
+      const frame = viewport.renderShot(t, cw * 2, ch * 2, { from: v.from, target: v.target, up: v.up, fov, only: v.only || only, extra, timeline: tl });
       const x = gap + (i % cols) * (cw + gap), y = head + gap + Math.floor(i / cols) * (ch + gap);
       g.drawImage(frame, x, y, cw, ch);
       g.font = '12px ui-monospace, Menlo, monospace';

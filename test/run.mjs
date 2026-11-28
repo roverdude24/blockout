@@ -1160,6 +1160,8 @@ test('high detail: a Review card per prompt, and the final reply waits for writt
     await assert.rejects(cli('review', 'looks fine'), /inspect first/);
     assert.match(await cli('inspect', 'van-'), /this is pass 1 \(at least 2\)/);
     assert.deepEqual([card().step, card().review.passes.length, card().review.passes[0].url], [3, 1, '/exports/inspect-1.png']);
+    assert.match(await cli('inspect', 'van-'), /this is pass 1 \(at least 2\)/); // an unwritten pass is replaced, not stacked
+    assert.equal(card().review.passes.length, 1);
     assert.match(await cli('review', 'no wheels | roof too flat'), /pass 1: 2 to fix/);
     await cli('add', 'cylinder', '--name', 'van-wheel');
     assert.equal(card().note, 'Fixing what pass 1 found');
@@ -1187,6 +1189,20 @@ test('high detail: a Review card per prompt, and the final reply waits for writt
     await cli('review', '--skip', 'no canvas tab to render with');
     assert.deepEqual([card().state, card().note], ['done', 'Review skipped: no canvas tab to render with']);
     await cli('say', 'Added the rack');
+    // a new high detail request replaces an open review, and inspects count only toward the current one
+    await post('/api/prompt', { text: 'Add a spare wheel', detail: 'high' });
+    await cli('wait', '--timeout', '2', '--no-listen');
+    const first = card().id;
+    await post('/api/prompt', { text: 'Add a ladder', detail: 'high' });
+    await cli('wait', '--timeout', '2', '--no-listen');
+    const cardsNow = log().filter((m) => m.kind === 'progress').map((m) => m.progress);
+    assert.deepEqual([cardsNow.filter((x) => x.id === first).at(-1).state, cardsNow.filter((x) => x.id === first).at(-1).note], ['done', 'Replaced by your next request']);
+    await cli('add', 'box', '--name', 'van-ladder');
+    await cli('inspect', 'van-');
+    assert.equal(cardsNow.filter((x) => x.id === first).at(-1).review.passes.length, 0);
+    assert.equal(card().review.passes.length, 1);
+    await cli('review', '--skip', 'test');
+    await cli('say', 'Added the ladder');
     // a plain prompt gets no card
     const cards = log().filter((m) => m.kind === 'progress').length;
     await post('/api/prompt', { text: 'Move it left' });
