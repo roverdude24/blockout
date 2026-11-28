@@ -1199,7 +1199,8 @@ test('high detail: a Review card per prompt, and the final reply waits for writt
     assert.deepEqual([cardsNow.filter((x) => x.id === first).at(-1).state, cardsNow.filter((x) => x.id === first).at(-1).note], ['done', 'Replaced by your next request']);
     await cli('add', 'box', '--name', 'van-ladder');
     await cli('inspect', 'van-');
-    assert.equal(cardsNow.filter((x) => x.id === first).at(-1).review.passes.length, 0);
+    assert.equal(log().filter((m) => m.kind === 'progress' && m.progress.id === first).at(-1).progress.review.passes.length, 0);
+    await assert.rejects(cli('progress', '--id', card().id, '--done'), /review card ends with your final canvas say/);
     assert.equal(card().review.passes.length, 1);
     await cli('review', '--skip', 'test');
     await cli('say', 'Added the ladder');

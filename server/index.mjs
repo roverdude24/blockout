@@ -326,8 +326,8 @@ export function startServer({ port = 5317, host = '127.0.0.1', scene, quiet = fa
   }
   // A pass is stamped with the scene as it was when the inspect was sent. A new inspect replaces a latest
   // pass that was never written up, so passes are always: written, written, …, latest.
-  function recordInspect(result, sentRev) {
-    const p = reviewCards().at(-1);
+  function recordInspect(result, sentRev, owner) {
+    const p = owner && reviewCards().find((c) => c.id === owner); // only the review that sent it, if still open
     if (!p) return null;
     const prev = p.review.passes, last = prev.at(-1);
     const keep = last && last.found == null ? prev.slice(0, -1) : prev;
@@ -560,10 +560,10 @@ export function startServer({ port = 5317, host = '127.0.0.1', scene, quiet = fa
       const { method, params, timeout } = await readJson(req);
       touchAgent();
       try {
-        const sentRev = sceneRev;
+        const sentRev = sceneRev, owner = reviewCards().at(-1)?.id;
         const result = await rpc(method, params, timeout || 30000);
         if (method === 'inspect' && result?.path) {
-          const r = recordInspect(result, sentRev);
+          const r = recordInspect(result, sentRev, owner);
           if (r) result.review = r;
         }
         json(res, 200, { ok: true, result });
@@ -736,6 +736,7 @@ export function startServer({ port = 5317, host = '127.0.0.1', scene, quiet = fa
       if (b.eta != null) { const n = Number(b.eta); if (n > 0) p.eta = Math.round(n); else delete p.eta; }
       if (b.note != null) { if (text(b.note, 200)) p.note = text(b.note, 200); else delete p.note; }
       if (b.state != null) {
+        if (prev?.review) return json(res, 409, { ok: false, error: 'a high detail review card ends with your final canvas say, or canvas review --skip "why"' });
         if (!['running', 'done', 'failed'].includes(b.state)) return json(res, 400, { ok: false, error: 'state must be running, done or failed' });
         p.state = b.state;
         if (p.state === 'running') delete p.endedAt; else p.endedAt = now;
