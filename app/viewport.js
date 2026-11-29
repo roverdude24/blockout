@@ -20,13 +20,8 @@ const SAFE = { top: 52, bottom: 124, side: 16, chat: 364, gap: 24 }; // keep the
 export class Viewport {
   constructor(stage) {
     this.stage = stage;
-    // Logarithmic depth: with a 5 cm near plane, a plain depth buffer can't tell apart surfaces a few
-    // millimetres apart once you zoom out (roads, lawns, rugs lying on the ground flicker and break up).
-    // Every renderer that draws the scene needs it, and custom shaders need the logdepthbuf chunks.
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false, logarithmicDepthBuffer: true });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.canvasListeners = []; // [type, fn, opts] added with _on, moved over if the canvas is replaced
+    this.renderer = this._makeRenderer();
     stage.append(this.renderer.domElement);
     this.canvas = this.renderer.domElement;
     // Shot view: the canvas fills the window and the scene carries on past the shot frame (overscan),
@@ -68,6 +63,47 @@ export class Viewport {
   }
 
   // ---------- setup ----------
+  _makeRenderer() {
+    // Logarithmic depth: with a 5 cm near plane, a plain depth buffer can't tell apart surfaces a few
+    // millimetres apart once you zoom out (roads, lawns, rugs lying on the ground flicker and break up).
+    // Every renderer that draws the scene needs it, and custom shaders need the logdepthbuf chunks.
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false, logarithmicDepthBuffer: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    const canvas = renderer.domElement;
+    canvas.addEventListener('webglcontextlost', () => {
+      if (canvas !== this.canvas) return;
+      // The browser can take the viewport's WebGL context away (too many contexts on the page, a GPU
+      // reset, the machine waking from sleep) and the canvas goes blank. It sometimes hands it back
+      // (three.js then re-uploads everything); if it hasn't within a second, swap in a fresh canvas.
+      clearTimeout(this._recover);
+      this._recover = setTimeout(() => { if (canvas === this.canvas && renderer.getContext().isContextLost()) this._replaceRenderer(); }, 1000);
+    });
+    canvas.addEventListener('webglcontextrestored', () => clearTimeout(this._recover));
+    return renderer;
+  }
+
+  /** A new renderer and canvas in place of one whose context was lost, with every control and listener moved over. */
+  _replaceRenderer() {
+    const old = this.renderer, oldCanvas = this.canvas;
+    this.renderer = this._makeRenderer();
+    this.canvas = this.renderer.domElement;
+    this.canvas.style.cursor = oldCanvas.style.cursor;
+    // same order as at startup: the controls' listeners first, then ours (some of ours stop the controls')
+    for (const c of [this.freeOrbit, this.shotOrbit, this.gizmo]) { c.disconnect(); c.connect(this.canvas); }
+    for (const [type, fn, opts] of this.canvasListeners) { oldCanvas.removeEventListener(type, fn, opts); this.canvas.addEventListener(type, fn, opts); }
+    oldCanvas.replaceWith(this.canvas);
+    old.dispose();
+    this.recoveries = (this.recoveries || 0) + 1;
+    this.layout();
+  }
+
+  _on(type, fn, opts) {
+    this.canvasListeners.push([type, fn, opts]);
+    this.canvas.addEventListener(type, fn, opts);
+  }
+
   _buildEnvironment() {
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x8a857c, 1.6);
     this.sun = new THREE.DirectionalLight(0xffffff, 2.4);
@@ -179,10 +215,10 @@ export class Viewport {
   _bindPicking() {
     const ray = new THREE.Raycaster();
     let down = null;
-    this.canvas.addEventListener('pointerdown', (e) => {
+    this._on('pointerdown', (e) => {
       down = (this.gizmo.axis && store.state.selection) ? null : { x: e.clientX, y: e.clientY, button: e.button };
     });
-    this.canvas.addEventListener('pointerup', (e) => {
+    this._on('pointerup', (e) => {
       if (!down || down.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4 || this.dragging) { down = null; return; }
       down = null;
       const rect = this.canvas.getBoundingClientRect();
@@ -196,8 +232,8 @@ export class Viewport {
       if (point && point.distanceTo(this.activeCam.position) < 1500) this.aimAt(point);
     });
     // On macOS Ctrl-click also fires a context menu: suppress it over the canvas.
-    this.canvas.addEventListener('contextmenu', (e) => { if (e.ctrlKey) e.preventDefault(); });
-    this.canvas.addEventListener('dblclick', () => { if (store.state.selection) this.frame(store.state.selection); });
+    this._on('contextmenu', (e) => { if (e.ctrlKey) e.preventDefault(); });
+    this._on('dblclick', () => { if (store.state.selection) this.frame(store.state.selection); });
   }
 
   // Ctrl/Cmd + scroll (and trackpad pinch, which browsers send as ctrl + wheel) changes the focal length
@@ -206,7 +242,7 @@ export class Viewport {
   // camera like orbit and scroll do there, so press K to key it.
   _bindLensWheel() {
     let commit = null;
-    this.canvas.addEventListener('wheel', (e) => {
+    this._on('wheel', (e) => {
       if (!(e.ctrlKey || e.metaKey)) return;
       e.preventDefault();
       e.stopImmediatePropagation(); // keep OrbitControls from also zooming
@@ -267,9 +303,9 @@ export class Viewport {
       if (!fly.keys.size) fly.active = false;
     };
     const stop = () => { fly.keys.clear(); endLook(); };
-    this.canvas.addEventListener('pointerdown', (e) => { if (e.button === 2) fly.held = true; });
-    this.canvas.addEventListener('pointerup', (e) => { if (e.button === 2) endLook(); });
-    this.canvas.addEventListener('pointercancel', stop);
+    this._on('pointerdown', (e) => { if (e.button === 2) fly.held = true; });
+    this._on('pointerup', (e) => { if (e.button === 2) endLook(); });
+    this._on('pointercancel', stop);
     addEventListener('blur', stop);
     // capture on window, so fly keys never reach the scene shortcuts
     const mods = (e) => { fly.shift = e.shiftKey; fly.alt = e.altKey; };
@@ -302,7 +338,7 @@ export class Viewport {
       orbit.update();
     });
     // scroll while the right button is held sets the fly speed instead of dollying
-    this.canvas.addEventListener('wheel', (e) => {
+    this._on('wheel', (e) => {
       if (!fly.held || e.ctrlKey || e.metaKey) return;
       e.preventDefault(); e.stopImmediatePropagation();
       fly.speed = Math.max(0.25, Math.min(100, fly.speed * (e.deltaY < 0 ? 1.25 : 0.8)));
@@ -799,14 +835,21 @@ export class Viewport {
    * opts.timeline renders another shot's camera and action instead of the active one.
    */
   renderShot(t, width, height, { grid, view = 'shot', from, target, fov, up, only, extra, timeline = store.doc.timeline } = {}) {
-    if (!this.off || this.off.w !== width || this.off.h !== height) {
-      this.off?.renderer.dispose();
+    // One offscreen renderer for the life of the tab, resized to each request. Making a new one per size
+    // (snapshot, storyboard, inspect sheets and save thumbnails all differ) leaked a WebGL context each
+    // time, since dispose() doesn't release it, and past the browser's limit (~16) it killed the oldest
+    // context: the viewport's, so the canvas went blank until a reload.
+    if (this.off?.renderer.getContext().isContextLost()) { this.off.renderer.dispose(); this.off = null; }
+    if (!this.off) {
       const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, logarithmicDepthBuffer: true });
       renderer.setPixelRatio(1);
-      renderer.setSize(width, height, false);
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFShadowMap;
-      this.off = { renderer, w: width, h: height, cam: new THREE.PerspectiveCamera(40, width / height, 0.05, 2000) };
+      this.off = { renderer, w: 0, h: 0, cam: new THREE.PerspectiveCamera(40, 1, 0.05, 2000) };
+    }
+    if (this.off.w !== width || this.off.h !== height) {
+      this.off.renderer.setSize(width, height, false);
+      this.off.w = width; this.off.h = height;
     }
     const { renderer, cam } = this.off;
     if (from && target) { // a camera of the agent's own, e.g. to check one area without touching the user's view
