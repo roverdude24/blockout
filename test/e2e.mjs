@@ -1110,6 +1110,21 @@ try {
   ok(await page.$eval('.chat-msg .chat-model-chip', (e) => e.textContent).catch(() => '') === 'Chair.glb', 'the sent message shows the model');
   cli('say', 'ok');
   cli('rm', crate?.id || 'crate-box');
+  // --- the viewport keeps its WebGL context: renders at many sizes reuse one offscreen context, and a
+  // context the browser takes away anyway is replaced with a fresh canvas ---
+  for (let i = 0; i < 18; i++) cli('snapshot', '--width', String(320 + i * 8), '--height', String(180 + i * 8));
+  ok(!(await page.evaluate(() => window.canvas.viewport.renderer.getContext().isContextLost())), 'snapshots at 18 sizes leave the viewport\'s WebGL context alive');
+  await page.evaluate(() => window.canvas.viewport.renderer.getContext().getExtension('WEBGL_lose_context').loseContext());
+  await page.waitForFunction(() => window.canvas.viewport.recoveries === 1, null, { timeout: 4000 }).catch(() => {});
+  const rec = await page.evaluate(() => { const v = window.canvas.viewport; return { lost: v.renderer.getContext().isContextLost(), n: document.querySelectorAll('#stage canvas').length, same: document.querySelector('#stage canvas') === v.canvas }; });
+  ok(rec.n === 1 && rec.same && !rec.lost, `a lost viewport context is replaced with a working canvas (${JSON.stringify(rec)})`);
+  const box = await page.locator('#stage canvas').boundingBox();
+  await page.evaluate(() => { window.canvas.store.set({ view: 'free', selection: null }); });
+  const pos0 = await page.evaluate(() => window.canvas.viewport.freeCam.position.toArray().join());
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.5);
+  await page.mouse.down(); await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.5, { steps: 5 }); await page.mouse.up();
+  await page.waitForTimeout(300);
+  ok(await page.evaluate(() => window.canvas.viewport.freeCam.position.toArray().join()) !== pos0, 'and the camera controls work on the new canvas');
   ok(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
 } finally {
   await browser.close();
