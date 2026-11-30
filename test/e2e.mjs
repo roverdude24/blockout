@@ -12,7 +12,7 @@ const require = createRequire(import.meta.url);
 let chromium;
 try { ({ chromium } = require('playwright')); } catch { console.log('skip: playwright not installed'); process.exit(0); }
 
-const PORT = 5399;
+const PORT = Number(process.env.E2E_PORT) || 5399; // E2E_PORT: another port when 5399 is taken
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-e2e-'));
 const env = { ...process.env, CANVAS_PORT: String(PORT), CLAUDE_CODE_SESSION_ID: 'e2e-session', CANVAS_SECRETS: path.join(dir, 'secrets.json') };
 const cli = (...args) => execFileSync(process.execPath, [path.join(ROOT, 'bin/canvas.mjs'), ...args], { env, encoding: 'utf8' }).trim();
@@ -147,7 +147,8 @@ try {
   await page.fill('.chat-input', 'match this reference');
   await page.keyboard.press('Enter');
   await page.waitForSelector('.chat-msg--user .chat-img img');
-  ok(await page.$eval('.chat-msg--user:last-child .chat-img img', (i) => i.complete && i.naturalWidth === 2), 'the sent image shows in the thread');
+  await page.waitForFunction(() => { const i = [...document.querySelectorAll('.chat-msg--user .chat-img img')].pop(); return i?.complete; });
+  ok(await page.$$eval('.chat-msg--user .chat-img img', (is) => is.at(-1).naturalWidth === 2), 'the sent image shows in the thread');
   const gotImg = await cliAsync('wait', '--timeout', '5');
   const imgPath = (gotImg.match(/images attached[^:]*: (\S+)/) || [])[1];
   ok(imgPath && fs.existsSync(imgPath), 'canvas wait lists the image as a file the agent can open');
@@ -690,6 +691,24 @@ try {
     await page.waitForFunction(() => [...document.querySelectorAll('.chat-msg--user')].some((m) => /moody, 9:16/.test(m.textContent)));
     ok(/\] Render this timeline with ComfyUI \(blockout-render skill\)\. moody, 9:16$/m.test(cli('inbox')), '"/render notes" typed out in full sends the request with the notes after it');
     cli('wait', '--timeout', '1'); cli('wait', '--timeout', '1');
+  }
+
+  // /upscale: sends the upscale request with the latest video in the chat (and where the agent's file came from)
+  {
+    const vid = path.join(dir, 'render-raw.mp4');
+    fs.writeFileSync(vid, Buffer.from('not really a video'));
+    cli('say', '--attach', vid, 'Render done');
+    await page.waitForFunction(() => document.querySelectorAll('.chat-video').length > 0);
+    await page.fill('.chat-input', '/upsc');
+    const menu = await page.$$eval('.chat-cmds:not([hidden]) .chat-cmd', (bs) => bs.map((b) => b.textContent));
+    ok(menu.length === 1 && /\/upscale.*Upscale video/.test(menu[0]), `typing /upsc offers /upscale (${menu.join(', ')})`);
+    await page.press('.chat-input', 'Enter');
+    await page.fill('.chat-input', '1080p');
+    await page.press('.chat-input', 'Enter');
+    await page.waitForFunction(() => [...document.querySelectorAll('.chat-msg--user')].some((m) => /Upscale the latest video/.test(m.textContent)));
+    const got = cli('wait', '--timeout', '2');
+    ok(/Upscale the latest video in the chat with SeedVR2 \(blockout-render skill\)\. 1080p/.test(got) && got.includes(`video (the latest in the chat): ${vid} (the original`),
+      `sending it queues the upscale request with the video attached (${got.split('\n').slice(0, 2).join(' / ')})`);
   }
 
   // --- question cards: one question at a time, a key block that keeps the key from the agent ---

@@ -122,6 +122,12 @@ It runs on [Comfy Cloud](https://docs.comfy.org/agent-tools/mcp) or your own Com
 MCP, `comfy-mcp` or the `comfy` command line. A Seedance 2.5 recipe is included; put your own workflows (API
 format) in `scenes/recipes/`. There is no ComfyUI code in Blockout itself.
 
+**Upscale.** Type `/upscale` in the chat to upscale the latest video there (usually your last render) with
+SeedVR2: 2× by default, so 720p becomes 1440p. Add notes after it, such as `1080p` or `use plain 7B`. The agent
+uses the cleanest copy of the render, shows a confirm card (7B sharp or the softer 7B), and puts your audio back.
+The result plays in the chat and is saved next to the render. It runs on open weights, so it is free on your
+own GPU. On Comfy Cloud it costs GPU time, about 20 minutes for 20 seconds of video.
+
 ## Saving and loading
 
 The scene autosaves to `scenes/scene.json` on every change. To keep a version, press **⌘S** (or the scene

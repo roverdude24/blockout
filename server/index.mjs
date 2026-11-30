@@ -435,7 +435,11 @@ export function startServer({ port = 5317, host = '127.0.0.1', scene, quiet = fa
 
   // What a chat reply can carry, and how the chat shows it.
   const CHAT_FILE = { '.mp4': 'video', '.webm': 'video', '.mov': 'video', '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.webp': 'image', '.gif': 'image' };
-  const chatFile = (file, name) => ({ file, name: name || file.replace(/^[a-z0-9]+-[a-f0-9]{6}-/, ''), type: CHAT_FILE[path.extname(file).toLowerCase()], url: `/uploads/${file}`, path: path.join(uploadsDir, file) });
+  // source: where the agent's own file lives (canvas say --attach sends it), so a later request about this video
+  // (/upscale) can go back to the original next to its render, not just the chat's copy.
+  const chatFile = (file, name, source) => ({ file, name: name || file.replace(/^[a-z0-9]+-[a-f0-9]{6}-/, ''), type: CHAT_FILE[path.extname(file).toLowerCase()], url: `/uploads/${file}`, path: path.join(uploadsDir, file),
+    ...(source ? { source } : {}) });
+  const realFile = (f) => (typeof f === 'string' && path.isAbsolute(f) && fs.existsSync(f) && fs.statSync(f).isFile() ? f : undefined);
 
   const STATIC = [
     ['/vendor/three/', path.join(ROOT, 'node_modules', 'three')],
@@ -649,7 +653,7 @@ export function startServer({ port = 5317, host = '127.0.0.1', scene, quiet = fa
       json(res, 200, { ok: true, ...chatFile(file, orig) });
     },
     'POST /api/prompt': async (req, res) => {
-      const { text, context, images, models, detail } = await readJson(req);
+      const { text, context, images, models, detail, video } = await readJson(req);
       const imgs = (Array.isArray(images) ? images : [])
         .map((f) => path.basename(String(f?.file || f)))
         .filter((f) => fs.existsSync(path.join(uploadsDir, f)))
@@ -666,6 +670,12 @@ export function startServer({ port = 5317, host = '127.0.0.1', scene, quiet = fa
       if (imgs.length) p.images = imgs;
       if (mods.length) p.models = mods;
       if (detail === 'high') p.detail = 'high';
+      // A video in the chat the message is about (/upscale sends the latest one): the chat's copy, and the original
+      // file the agent attached it from when that is known.
+      const vf = video?.file && path.basename(String(video.file));
+      if (vf && CHAT_FILE[path.extname(vf).toLowerCase()] === 'video' && fs.existsSync(path.join(uploadsDir, vf))) {
+        p.video = chatFile(vf, video.name && path.basename(String(video.name)), realFile(video.source));
+      }
       prompts.push(p); if (prompts.length > 500) prompts = prompts.slice(-500);
       savePrompts();
       broadcast('prompt', p);
@@ -842,8 +852,8 @@ export function startServer({ port = 5317, host = '127.0.0.1', scene, quiet = fa
       const rv = kind !== 'working' && done && reply ? reviewFor(reply) : null;
       if (rv) { const why = reviewBlock(rv); if (why) return json(res, 409, { ok: false, error: `${why} Nothing was sent to the chat.` }); }
       const entry = { from: 'agent', text: String(text || ''), reply, kind, at: Date.now() };
-      const attached = (Array.isArray(files) ? files : []).map((f) => ({ file: path.basename(String(f?.file || f)), name: f?.name && path.basename(String(f.name)) }))
-        .filter((f) => CHAT_FILE[path.extname(f.file).toLowerCase()] && fs.existsSync(path.join(uploadsDir, f.file))).slice(0, 8).map((f) => chatFile(f.file, f.name));
+      const attached = (Array.isArray(files) ? files : []).map((f) => ({ file: path.basename(String(f?.file || f)), name: f?.name && path.basename(String(f.name)), source: realFile(f?.source) }))
+        .filter((f) => CHAT_FILE[path.extname(f.file).toLowerCase()] && fs.existsSync(path.join(uploadsDir, f.file))).slice(0, 8).map((f) => chatFile(f.file, f.name, f.source));
       if (attached.length) entry.files = attached;
       if (!entry.text && !attached.length) return json(res, 400, { ok: false, error: 'empty message' });
       if (kind === 'working' && !attached.length && stillWorking(entry.text)) return json(res, 200, { ok: true });

@@ -329,6 +329,7 @@ function formatPrompt(p) {
   if (p.images?.length) lines.push(`images attached (open each with your Read tool): ${p.images.map((i) => i.path).join(' | ')}`);
   if (p.models?.length) lines.push(`GLB models attached, NOT in the scene yet (add one only if the message asks, with: canvas import <path> [--pos x,y,z]): ${p.models.map((m) => `${m.name} → ${m.path}`).join(' | ')}`);
   if (p.detail === 'high') lines.push(HIGH_DETAIL);
+  if (p.video) lines.push(`video (the latest in the chat): ${p.video.source ? `${p.video.source} (the original; the chat's copy is ${p.video.path})` : `${p.video.path} (the chat's copy)`}`);
   if (c.selection?.length) lines.push(`selected: ${c.selection.join(' | ')}`);
   if (c.time != null) lines.push(`${c.shot ? `shot: ${c.shot}, ` : ''}playhead: ${Number(c.time).toFixed(2)}s of ${c.duration}s, view: ${c.view}${c.key ? `, key: ${c.key}` : ''}`);
   if (c.camera) lines.push(`camera: pos=${c.camera.position.map((v) => +v.toFixed(2)).join(',')} target=${c.camera.target.map((v) => +v.toFixed(2)).join(',')} fov=${+c.camera.fov.toFixed(1)}`);
@@ -837,7 +838,7 @@ const commands = {
         .catch(() => { throw new Error(`canvas server is not running at ${BASE}`); });
       const up = await res.json();
       if (!up.ok) throw new Error(up.error);
-      files.push({ file: up.file, name: up.name });
+      files.push({ file: up.file, name: up.name, source: file });
     }
     await api('POST', '/api/say', { text, files, reply: flags.reply, done: !flags.working, kind: flags.kind || (flags.working ? 'working' : 'info') });
     out(files.length ? `sent with ${files.length} attachment${files.length === 1 ? '' : 's'}` : 'sent');

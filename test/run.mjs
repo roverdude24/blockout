@@ -852,7 +852,19 @@ test('render recipes: slots are found by node type, a fill never touches the rec
   assert.equal(findSlots(tagged).video.node, 'extra');
   assert.throws(() => findSlots({ nodes: [], links: [] }), /Export \(API\)/);
   assert.throws(() => fillRecipe({ a: { class_type: 'SaveVideo', inputs: { filename_prefix: 'x' } } }, { video: 'v.mp4' }), /no video slot/);
-  assert.deepEqual(listRecipes(BUILTIN).map((x) => [x.name, x.images, !!x.notes]), [['seedance-2.5-reference', 2, true]]);
+  assert.deepEqual(listRecipes(BUILTIN).map((x) => [x.name, x.images, !!x.notes]),
+    [['seedance-2.5-reference', 2, true], ['upscale-seedvr2-3b-core', 0, true], ['upscale-seedvr2-7b', 0, true]]);
+  // the upscale recipes (/upscale): the video, the model and the save are found, and fill sets the model and size by hand
+  for (const name of ['upscale-seedvr2-7b', 'upscale-seedvr2-3b-core']) {
+    const up = findSlots(JSON.parse(fs.readFileSync(path.join(BUILTIN, `${name}.json`), 'utf8')));
+    assert.ok(up.video && /REPLACE/.test(up.video.value) && up.save && up.model && !up.images.length && !up.audio && !up.warnings.length, name);
+  }
+  const up = fillRecipe(JSON.parse(fs.readFileSync(path.join(BUILTIN, 'upscale-seedvr2-7b.json'), 'utf8')),
+    { video: 'in.mp4', set: { 'dit.model': 'seedvr2_ema_7b_fp16.safetensors', 'upscale.resolution': 1080 } });
+  assert.deepEqual([up.workflow.video.inputs.file, up.workflow.dit.inputs.model, up.workflow.upscale.inputs.resolution, up.warnings],
+    ['in.mp4', 'seedvr2_ema_7b_fp16.safetensors', 1080, []]);
+  // the core 3B recipe keeps split latent on: off, a 20 s clip crashed ComfyUI
+  assert.equal(JSON.parse(fs.readFileSync(path.join(BUILTIN, 'upscale-seedvr2-3b-core.json'), 'utf8'))['66:105'].inputs.value, true);
   // the recipe ships the full prompt it was made from, as the example every new prompt is adapted from
   const example = fs.readFileSync(listRecipes(BUILTIN)[0].example, 'utf8');
   assert.ok(example.length > 4500 && /^References: /.test(example) && /\n9\.63–10\.5s: /.test(example) && !/\[[A-Z][A-Z _-]+\]/.test(example));
@@ -876,6 +888,16 @@ test('say --attach: a reply carries a video, served with byte ranges so it can b
     const f = log[0].files[0];
     assert.deepEqual([log[0].text, f.type, f.name, log[1].text], ['Render done', 'video', 'my render.mp4', '']);
     assert.ok(fs.existsSync(f.path) && f.url.startsWith('/uploads/'));
+    assert.equal(f.source, video); // where the agent's file came from, for /upscale
+    // a prompt about a chat video (/upscale) carries it, with the original; a made-up file or source is dropped
+    const sent = await (await fetch(`${base}/api/prompt`, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'Upscale the latest video in the chat', video: { file: f.file, name: f.name, source: f.source } }) })).json();
+    assert.deepEqual([sent.prompt.video.path, sent.prompt.video.source, sent.prompt.video.type], [f.path, video, 'video']);
+    assert.match(cli('wait', '--timeout', '1'), new RegExp(`video \\(the latest in the chat\\): ${video.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\(the original`));
+    const fake = await (await fetch(`${base}/api/prompt`, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'x', video: { file: '../scene.json', source: '/etc/hosts-nope' } }) })).json();
+    assert.equal(fake.prompt.video, undefined);
+    cli('wait', '--timeout', '1');
     const whole = await fetch(base + f.url);
     assert.deepEqual([whole.status, whole.headers.get('content-type'), whole.headers.get('accept-ranges'), await whole.text()], [200, 'video/mp4', 'bytes', '0123456789']);
     const part = await fetch(base + f.url, { headers: { range: 'bytes=2-5' } });

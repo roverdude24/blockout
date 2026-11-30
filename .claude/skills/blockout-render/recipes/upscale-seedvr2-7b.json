@@ -1,0 +1,114 @@
+{
+  "video": {
+    "_meta": {
+      "title": "@video Load Video"
+    },
+    "class_type": "LoadVideo",
+    "inputs": {
+      "file": "REPLACE-video.mp4"
+    }
+  },
+  "frames": {
+    "_meta": {
+      "title": "Get Video Components"
+    },
+    "class_type": "GetVideoComponents",
+    "inputs": {
+      "video": [
+        "video",
+        0
+      ]
+    }
+  },
+  "dit": {
+    "_meta": {
+      "title": "SeedVR2 DiT model"
+    },
+    "class_type": "SeedVR2LoadDiTModel",
+    "inputs": {
+      "model": "seedvr2_ema_7b_sharp_fp16.safetensors",
+      "device": "cuda:0",
+      "offload_device": "cpu",
+      "attention_mode": "sdpa"
+    }
+  },
+  "vae": {
+    "_meta": {
+      "title": "SeedVR2 VAE"
+    },
+    "class_type": "SeedVR2LoadVAEModel",
+    "inputs": {
+      "model": "ema_vae_fp16.safetensors",
+      "device": "cuda:0",
+      "encode_tiled": true,
+      "encode_tile_size": 1024,
+      "encode_tile_overlap": 128,
+      "decode_tiled": true,
+      "decode_tile_size": 1024,
+      "decode_tile_overlap": 128,
+      "offload_device": "cpu"
+    }
+  },
+  "upscale": {
+    "_meta": {
+      "title": "@model SeedVR2 Upscale"
+    },
+    "class_type": "SeedVR2VideoUpscaler",
+    "inputs": {
+      "image": [
+        "frames",
+        0
+      ],
+      "dit": [
+        "dit",
+        0
+      ],
+      "vae": [
+        "vae",
+        0
+      ],
+      "seed": 42,
+      "resolution": 1440,
+      "max_resolution": 0,
+      "batch_size": 33,
+      "uniform_batch_size": true,
+      "color_correction": "lab",
+      "temporal_overlap": 3,
+      "prepend_frames": 4,
+      "input_noise_scale": 0,
+      "latent_noise_scale": 0,
+      "offload_device": "cpu"
+    }
+  },
+  "out": {
+    "_meta": {
+      "title": "Create Video"
+    },
+    "class_type": "CreateVideo",
+    "inputs": {
+      "images": [
+        "upscale",
+        0
+      ],
+      "fps": [
+        "frames",
+        2
+      ]
+    }
+  },
+  "save": {
+    "_meta": {
+      "title": "@save Save Video"
+    },
+    "class_type": "SaveVideo",
+    "inputs": {
+      "video": [
+        "out",
+        0
+      ],
+      "filename_prefix": "blockout/upscale",
+      "format": "auto",
+      "codec": "auto"
+    }
+  }
+}
