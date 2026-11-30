@@ -7,6 +7,7 @@ import { mountAudioTrack } from './audiotrack.js';
 import { mountShots } from './shots.js';
 import { mountMoves } from './moves.js';
 import { shotList } from '/core/doc.js';
+import { RENDER_REQUEST } from './prompt.js';
 
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
 
@@ -115,7 +116,7 @@ export function mountTimeline(root, { viewport, exporter }) {
   const exportShotBtn = menuItem('tl-export-shot', 'frame', 'Export shot', 'Just the current shot (mp4)', () => runExport({ sequence: false }));
   const renderBtn = menuItem('tl-render', 'sparkle', 'Render with Comfy', 'Render the whole timeline into a finished video with your agent and ComfyUI. Opens the chat with the request started: send it and your agent asks for what it needs',
     () => store.emit('compose', {
-      text: 'Render this timeline with ComfyUI (blockout-render skill). ',
+      text: RENDER_REQUEST,
       hint: 'Send to start. Nothing costs credits until you confirm.',
     }));
   const exportPop = h('div.tl-export-pop', { hidden: true, role: 'menu' }, exportFullBtn, exportShotBtn, h('span.tl-export-sep'), renderBtn);
