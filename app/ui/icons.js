@@ -18,6 +18,7 @@ export const ICONS = {
   curve: s('<path d="M2 13.5C7 13.5 9 2.5 14 2.5"/><circle cx="2" cy="13.5" r="1" fill="currentColor"/><circle cx="14" cy="2.5" r="1" fill="currentColor"/>'),
   sparkle: s('<path d="M7 2.5 8.3 6.2 12 7.5 8.3 8.8 7 12.5 5.7 8.8 2 7.5 5.7 6.2z"/><path d="M12.5 10.5v3M11 12h3"/>'),
   film: s('<rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M5 2.5v11M11 2.5v11M2 6h3M2 10h3M11 6h3M11 10h3"/>'),
+  expand: s('<path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9"/>'),
   frame: s('<path d="M2 5.5V2h3.5M10.5 2H14v3.5M14 10.5V14h-3.5M5.5 14H2v-3.5"/>'),
   send: s('<path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/>'),
   paste: s('<rect x="3" y="3" width="10" height="11" rx="1.5"/><path d="M6 3V2.5a.5.5 0 0 1 .5-.5h3a.5.5 0 0 1 .5.5V3a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1zM5.5 8h5M5.5 10.5h3.5"/>'),
