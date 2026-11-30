@@ -13,7 +13,9 @@ export function mountCompare(stage) {
   const inner = (v) => h('div.compare-inner', {}, v);
   const after = h('div.compare-layer', {}, inner(vAfter));
   const before = h('div.compare-layer.compare-before', {}, inner(vBefore));
-  const line = h('div.compare-line', {}, h('div.compare-knob', {}, icon('columns')));
+  // The handle: a hairline down the whole view, and a grip that rides at the pointer's height.
+  const knob = h('div.compare-knob', { 'aria-hidden': 'true' }, icon('chevronLeft'), icon('chevronRight'));
+  const line = h('div.compare-line', {}, knob);
   const labelB = h('div.compare-label.compare-label--before');
   const labelA = h('div.compare-label.compare-label--after');
   const view = h('div.compare-view', { title: 'Drag: move the line · scroll: zoom · Shift-drag: pan' }, after, before, line, labelB, labelA);
@@ -49,13 +51,17 @@ export function mountCompare(stage) {
     drag = e.shiftKey || e.button !== 0 ? 'pan' : 'wipe';
     last = [e.clientX, e.clientY];
     view.classList.toggle('is-panning', drag === 'pan');
+    view.classList.toggle('is-wiping', drag === 'wipe');
     if (drag === 'wipe') wipeTo(e.clientX);
   });
   view.addEventListener('pointermove', (e) => {
+    gripAt(e.clientY);
     if (drag === 'wipe') wipeTo(e.clientX);
     else if (drag === 'pan') { setZoom(zoom, px + e.clientX - last[0], py + e.clientY - last[1]); last = [e.clientX, e.clientY]; }
   });
-  const end = () => { drag = null; view.classList.remove('is-panning'); };
+  const end = () => { drag = null; view.classList.remove('is-panning', 'is-wiping'); };
+  // the grip follows the pointer up and down the line, kept clear of the ends
+  const gripAt = (y) => { const r = view.getBoundingClientRect(); knob.style.top = `${Math.min(r.height - 32, Math.max(32, y - r.top))}px`; };
   view.addEventListener('pointerup', end);
   view.addEventListener('pointercancel', end);
   const wipeTo = (x) => { const r = view.getBoundingClientRect(); setSplit(r.width ? (x - r.left) / r.width : 0.5); };
@@ -118,6 +124,7 @@ export function mountCompare(stage) {
     labelA.textContent = a.label || a.name || 'After';
     el.hidden = false;
     setSplit(0.5); setZoom(1, 0, 0); place();
+    knob.style.top = '50%';
     cancelAnimationFrame(raf); tick();
     requestAnimationFrame(place);
   }
