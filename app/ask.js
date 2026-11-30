@@ -242,13 +242,14 @@ export function openEditor(source, title, onClose = () => {}) {
   area.value = source.value;
   const count = h('span.prompt-editor-count');
   const words = () => { const n = area.value.trim() ? area.value.trim().split(/\s+/).length : 0; count.textContent = `${n} word${n === 1 ? '' : 's'}`; };
+  const closeBtn = h('button.cc-btn.cc-btn--ghost.cc-btn--icon.prompt-editor-x', { type: 'button', title: 'Close (keeps your edits)', 'aria-label': 'Close', onClick: () => close() }, icon('close'));
   const panel = h('div.prompt-editor', { role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
     h('div.prompt-editor-head', {},
       h('span.prompt-editor-title', {}, title),
       count,
       h('span.cc-spacer'),
       h('span.prompt-editor-hint', {}, 'Esc to close'),
-      h('button.cc-btn.cc-btn--ghost.cc-btn--icon.prompt-editor-x', { type: 'button', title: 'Close (keeps your edits)', 'aria-label': 'Close', onClick: () => close() }, icon('close'))),
+      closeBtn),
     h('div.prompt-editor-scroll', {}, area));
   const scrim = h('div.prompt-editor-scrim', {}, panel);
   function close() {
@@ -256,6 +257,8 @@ export function openEditor(source, title, onClose = () => {}) {
     source.value = area.value;
     source.dispatchEvent(new Event('input', { bubbles: true }));
     document.removeEventListener('keydown', onKey, true);
+    resize.disconnect();
+    inert.forEach((n) => { n.inert = false; });
     scrim.remove();
     onClose();
     (prev?.isConnected ? prev : source).focus?.({ preventScroll: true });
@@ -263,16 +266,26 @@ export function openEditor(source, title, onClose = () => {}) {
   // capture, so Esc never reaches the app's own shortcuts, and keys typed here never move the scene
   function onKey(e) {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
-    else if (scrim.contains(e.target)) e.stopPropagation();
+    else if (scrim.contains(e.target)) {
+      e.stopPropagation();
+      // Tab stays inside the editor: the text and the close button
+      if (e.key === 'Tab') { e.preventDefault(); (document.activeElement === area ? closeBtn : area).focus(); }
+    }
   }
   scrim.addEventListener('mousedown', (e) => { if (e.target === scrim) { e.preventDefault(); close(); } });
   area.addEventListener('input', words);
   ['keyup', 'keypress'].forEach((t) => scrim.addEventListener(t, (e) => e.stopPropagation()));
   document.addEventListener('keydown', onKey, true);
   words();
+  // the rest of the page can't be clicked or tabbed to while the editor is open
+  const inert = [...document.body.children].filter((n) => !n.inert);
+  inert.forEach((n) => { n.inert = true; });
   document.body.append(scrim);
-  // the textarea grows with its text so the page, not a box, scrolls
+  // the textarea grows with its text so the panel, not a box, scrolls; again when a resize rewraps it
   const fit = () => { area.style.height = 'auto'; area.style.height = `${area.scrollHeight}px`; };
+  let width = 0;
+  const resize = new ResizeObserver(([e]) => { if (e.contentRect.width !== width) { width = e.contentRect.width; fit(); } });
+  resize.observe(area);
   area.addEventListener('input', fit);
   requestAnimationFrame(() => { fit(); area.focus({ preventScroll: true }); area.setSelectionRange(0, 0); });
   return { close, el: scrim };
