@@ -43,6 +43,7 @@ export const ICONS = {
   chevronDown: s('<path d="M5 6.5 8 9.5 11 6.5"/>'),
   chevronUp: s('<path d="M5 9.5 8 6.5 11 9.5"/>'),
   chevronLeft: s('<path d="M9.5 5 6.5 8 9.5 11"/>'),
+  chevronRight: s('<path d="M6.5 5 9.5 8 6.5 11"/>'),
   history: s('<path d="M2.8 8a5.2 5.2 0 1 0 1.5-3.7"/><path d="M2.5 2.5v2.5H5"/><path d="M8 5.5V8l1.8 1.2"/>'),
   clock: s('<circle cx="8" cy="8" r="6"/><path d="M8 5v3l2 1.5"/>'),
   minus: s('<path d="M4 8h8"/>'),
