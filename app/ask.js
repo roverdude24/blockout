@@ -189,8 +189,9 @@ export function askCard(m, { answered = null, upload, post, context = () => ({})
     body.addEventListener('keydown', (e) => e.stopPropagation());
     feedback.addEventListener('input', sync);
     feedback.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); go(); } });
+    const expand = h('button.cc-btn.cc-btn--ghost.cc-btn--icon.chat-ask-expand', { type: 'button', title: 'Open in a larger editor', 'aria-label': 'Open in a larger editor', onClick: () => openEditor(body, q.q, sync) }, icon('expand'));
     sync();
-    return { body: [h('div.chat-ask-review', {}, body, h('div.chat-ask-review-bar', {}, h('span', {}, `${q.body.split(/\s+/).length} words · click to edit`), h('span.cc-spacer'), state, reset)), feedback], action: cont, fixedLabel: true, focus: cont };
+    return { body: [h('div.chat-ask-review', {}, expand, body, h('div.chat-ask-review-bar', {}, h('span', {}, `${q.body.split(/\s+/).length} words · click to edit`), h('span.cc-spacer'), state, reset)), feedback], action: cont, fixedLabel: true, focus: cont };
   }
 
   function render(focus = false) {
@@ -231,4 +232,48 @@ export function askCard(m, { answered = null, upload, post, context = () => ({})
 
   if (answered) done(answered); else render();
   return { el, id: ask.id, done, focus: () => el.querySelector('.chat-ask-opt, .chat-ask-input, .chat-ask-drop')?.focus({ preventScroll: true }) };
+}
+
+// A larger editor for a review text: the rest of the screen dims and the text sits in a readable column.
+// There is no save: closing it (the x, Esc, or a click on the dim) puts the text back into the card.
+export function openEditor(source, title, onClose = () => {}) {
+  const prev = document.activeElement;
+  const area = h('textarea.prompt-editor-text', { spellcheck: false, 'aria-label': title });
+  area.value = source.value;
+  const count = h('span.prompt-editor-count');
+  const words = () => { const n = area.value.trim() ? area.value.trim().split(/\s+/).length : 0; count.textContent = `${n} word${n === 1 ? '' : 's'}`; };
+  const panel = h('div.prompt-editor', { role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+    h('div.prompt-editor-head', {},
+      h('span.prompt-editor-title', {}, title),
+      count,
+      h('span.cc-spacer'),
+      h('span.prompt-editor-hint', {}, 'Esc to close'),
+      h('button.cc-btn.cc-btn--ghost.cc-btn--icon.prompt-editor-x', { type: 'button', title: 'Close (keeps your edits)', 'aria-label': 'Close', onClick: () => close() }, icon('close'))),
+    h('div.prompt-editor-scroll', {}, area));
+  const scrim = h('div.prompt-editor-scrim', {}, panel);
+  function close() {
+    if (!scrim.isConnected) return;
+    source.value = area.value;
+    source.dispatchEvent(new Event('input', { bubbles: true }));
+    document.removeEventListener('keydown', onKey, true);
+    scrim.remove();
+    onClose();
+    (prev?.isConnected ? prev : source).focus?.({ preventScroll: true });
+  }
+  // capture, so Esc never reaches the app's own shortcuts, and keys typed here never move the scene
+  function onKey(e) {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+    else if (scrim.contains(e.target)) e.stopPropagation();
+  }
+  scrim.addEventListener('mousedown', (e) => { if (e.target === scrim) { e.preventDefault(); close(); } });
+  area.addEventListener('input', words);
+  ['keyup', 'keypress'].forEach((t) => scrim.addEventListener(t, (e) => e.stopPropagation()));
+  document.addEventListener('keydown', onKey, true);
+  words();
+  document.body.append(scrim);
+  // the textarea grows with its text so the page, not a box, scrolls
+  const fit = () => { area.style.height = 'auto'; area.style.height = `${area.scrollHeight}px`; };
+  area.addEventListener('input', fit);
+  requestAnimationFrame(() => { fit(); area.focus({ preventScroll: true }); area.setSelectionRange(0, 0); });
+  return { close, el: scrim };
 }
