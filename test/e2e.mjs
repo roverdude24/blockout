@@ -740,6 +740,18 @@ try {
     await page.waitForSelector('.chat-ask:not(.is-done) .chat-ask-body');
     const rv = await page.$eval('.chat-ask:not(.is-done)', (e) => ({ body: e.querySelector('.chat-ask-body').value, go: e.querySelector('.chat-ask-go').textContent }));
     ok(rv.body.includes('0–1.96s: Half orbit to the left.') && rv.go === 'Looks good', 'a review step shows the whole text with Looks good');
+    await page.click('.chat-ask:not(.is-done) .chat-ask-expand');
+    await page.waitForSelector('.prompt-editor-text');
+    ok((await page.$eval('.prompt-editor-text', (t) => t.value)).includes('Half orbit') && await page.evaluate(() => document.activeElement?.matches('.prompt-editor-text')), 'the expand button opens the text in a larger editor');
+    await page.fill('.prompt-editor-text', 'Dusk.\n0–1.96s: Half orbit to the left.');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.prompt-editor-scrim'));
+    ok((await page.$eval('.chat-ask:not(.is-done) .chat-ask-body', (t) => t.value)).startsWith('Dusk.') && (await page.textContent('.chat-ask:not(.is-done) .chat-ask-go')) === 'Use my edits', 'closing the editor with Esc writes the edits back into the card');
+    await page.click('.chat-ask:not(.is-done) .chat-ask-expand');
+    await page.waitForSelector('.prompt-editor-text');
+    await page.mouse.click(5, 5);
+    await page.waitForFunction(() => !document.querySelector('.prompt-editor-scrim'));
+    ok(true, 'a click on the dimmed screen closes the editor');
     await page.fill('.chat-ask:not(.is-done) .chat-ask-body', 'A night street.\n0–1.96s: Half orbit to the left.');
     ok((await page.textContent('.chat-ask:not(.is-done) .chat-ask-go')) === 'Use my edits', 'editing it in place turns the button into Use my edits');
     await page.click('.chat-ask:not(.is-done) .chat-ask-go');
