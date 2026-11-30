@@ -7,6 +7,7 @@ import { mountAudioTrack } from './audiotrack.js';
 import { mountShots } from './shots.js';
 import { mountMoves } from './moves.js';
 import { shotList } from '/core/doc.js';
+import { panelSize, setPanelSize, resizeHandle } from './panels.js';
 
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
 
@@ -224,6 +225,23 @@ export function mountTimeline(root, { viewport, exporter }) {
   // ---------- track ----------
   const track = h('canvas.tl-track');
   root.append(bar, track, audioTrack.lane);
+  // drag the timeline's top edge to make it taller or shorter (double-click: fit the shots again)
+  resizeHandle(root, { axis: 'y', edge: 'top', title: 'Drag to resize the timeline · double-click to fit',
+    onStart: () => track.clientHeight,
+    onDrag: (dx, dy, h0) => { userH = clampTrackH(h0 - dy); refresh(); },
+    onEnd: () => setPanelSize('timeline', userH),
+    onReset: () => { userH = null; setPanelSize('timeline', null); refresh(); } });
+  // drag the audio lane's top edge to change its height (the timeline grows with it)
+  const AUDIO_H = 26, setAudioH = (v) => document.documentElement.style.setProperty('--audio-h', `${v}px`);
+  let audioH = panelSize('audio', AUDIO_H);
+  setAudioH(audioH);
+  resizeHandle(root, { axis: 'y', edge: 'audio', title: 'Drag to resize the audio lane · double-click to reset',
+    onStart: () => audioH,
+    onDrag: (dx, dy, h0) => { audioH = Math.max(18, Math.min(160, Math.round(h0 - dy))); setAudioH(audioH); },
+    onEnd: () => setPanelSize('audio', audioH),
+    onReset: () => { audioH = AUDIO_H; setAudioH(audioH); setPanelSize('audio', null); } });
+  // a smaller window: keep a dragged timeline from crowding out the shot view
+  addEventListener('resize', () => { if (userH != null && store.doc) refresh(); });
   const ctx = track.getContext('2d');
   // Shots picked by clicking their bars: Shift or Cmd/Ctrl-click adds or removes one, Shift or Cmd/Ctrl-drag
   // on an empty part of the lanes draws a box around several. Dragging any picked bar sideways moves them all,
@@ -255,6 +273,12 @@ export function mountTimeline(root, { viewport, exporter }) {
   let L = null; // { T, end, start, rows: [{ s, top, h }], active, add: { top, h }, list: { top, bottom, max }, height }
   let hoverNew = false; // the pointer is over the new-shot row: preview the shot a click would add
   let scroll = 0, scrolledTo = null; // how far the lanes are scrolled (px); the active shot it last brought into view
+  // The track's height once the user has dragged the timeline's top edge (null: it fits the shots, as above).
+  // Kept between MIN_VIEW of lanes and enough room above for the shot view.
+  const MIN_VIEW = ACTIVE_H;
+  let userH = panelSize('timeline');
+  const maxTrackH = () => Math.max(RULER + MIN_VIEW + LANE, innerHeight - 300);
+  const clampTrackH = (v) => Math.max(RULER + MIN_VIEW + LANE, Math.min(maxTrackH(), v));
   function relayout() {
     const doc = store.doc;
     if (!doc) { L = null; return; }
@@ -265,7 +289,8 @@ export function mountTimeline(root, { viewport, exporter }) {
     const T = Math.max(1, end + Math.max(1, end * 0.25)); // headroom for the next shot
     const hs = shots.map((x) => (x.active ? ACTIVE_H : ROW_H) + GAP);
     const content = hs.reduce((a, b) => a + b, 0) + NEW_H;
-    const view = Math.min(content, ACTIVE_H + (MAX_ROWS - 1) * ROW_H + MAX_ROWS * GAP + NEW_H), max = content - view;
+    const view = userH != null ? clampTrackH(userH) - RULER - LANE : Math.min(content, ACTIVE_H + (MAX_ROWS - 1) * ROW_H + MAX_ROWS * GAP + NEW_H);
+    const max = Math.max(0, content - view);
     const ai = shots.findIndex((x) => x.active);
     if (doc.shot !== scrolledTo && ai >= 0) { // another shot became active: bring it into view
       scrolledTo = doc.shot;

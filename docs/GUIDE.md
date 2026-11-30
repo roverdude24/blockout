@@ -36,6 +36,10 @@ The conversation survives reloads. The compose button starts a new chat and keep
 history button, where you can read it back (your agent can too, with `canvas chats`). Hide the sidebar with
 the panel button; a dot on the chat button marks unread replies.
 
+Drag the chat's left edge to make it wider, the timeline's top edge to make it taller, and the audio lane's top
+edge to make the waveform taller. The shot view fits the space that's left, and the sizes are remembered.
+Double-click an edge to put it back.
+
 ## Mouse and keyboard
 
 | Input | What it does |
