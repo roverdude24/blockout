@@ -37,8 +37,8 @@ workflow JSON and never talks to ComfyUI.
 
 ### 1. Gather
 
-The request usually comes from **Render with Comfy**, in the menu on the Export button's caret. It opens the chat
-with "Render this timeline with ComfyUI (blockout-render skill)." started. Most people send just that, so
+The request usually comes from **Render with Comfy** in the Export menu, or the `/render` command in the chat. Both
+send "Render this timeline with ComfyUI (blockout-render skill)." with anything the user typed after it. Most people send just that, so
 expect to ask for the rest. A request typed by hand is the same thing.
 
 Work out everything you can without asking, in this order: what the request says, files attached to it,

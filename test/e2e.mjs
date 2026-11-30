@@ -673,6 +673,25 @@ try {
     if (!wasOpen) await page.click('.chat-toggle');
   }
 
+  // /render in the chat: the same request as the menu item, sendable with nothing typed, notes typed after it ride along
+  {
+    if (!(await page.isVisible('.chat'))) await page.click('.chat-toggle');
+    await page.fill('.chat-input', '/ren');
+    const menu = await page.$$eval('.chat-cmds:not([hidden]) .chat-cmd', (bs) => bs.map((b) => b.textContent));
+    ok(menu.length === 1 && /\/render.*Render with Comfy/.test(menu[0]), `typing /ren offers /render (${menu.join(', ')})`);
+    await page.press('.chat-input', 'Enter');
+    const st = await page.evaluate(() => ({ chip: document.querySelector('.chat-mode').hidden ? '' : document.querySelector('.chat-mode').textContent, text: document.querySelector('.chat-input').value, send: !document.querySelector('.chat-send').disabled }));
+    ok(st.chip === 'Render with Comfy' && st.text === '' && st.send, 'picking it shows a Render with Comfy chip and Send works with nothing typed');
+    await page.press('.chat-input', 'Enter');
+    await page.waitForFunction(() => [...document.querySelectorAll('.chat-msg--user')].some((m) => /Render this timeline with ComfyUI/.test(m.textContent)));
+    ok(/\] Render this timeline with ComfyUI \(blockout-render skill\)\.$/m.test(cli('inbox')) && (await page.isHidden('.chat-mode')), 'sending it queues the render request and clears the chip');
+    await page.fill('.chat-input', '/render moody, 9:16');
+    await page.press('.chat-input', 'Enter');
+    await page.waitForFunction(() => [...document.querySelectorAll('.chat-msg--user')].some((m) => /moody, 9:16/.test(m.textContent)));
+    ok(/\] Render this timeline with ComfyUI \(blockout-render skill\)\. moody, 9:16$/m.test(cli('inbox')), '"/render notes" typed out in full sends the request with the notes after it');
+    cli('wait', '--timeout', '1'); cli('wait', '--timeout', '1');
+  }
+
   // --- question cards: one question at a time, a key block that keeps the key from the agent ---
   {
     const wasOpen = await page.isVisible('.chat');
