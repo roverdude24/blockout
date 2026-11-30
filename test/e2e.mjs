@@ -1171,6 +1171,22 @@ try {
   await page.mouse.down(); await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.5, { steps: 5 }); await page.mouse.up();
   await page.waitForTimeout(300);
   ok(await page.evaluate(() => window.canvas.viewport.freeCam.position.toArray().join()) !== pos0, 'and the camera controls work on the new canvas');
+  // --- resizable panels: drag the timeline's top edge and the chat's left edge; the shot frame follows ---
+  await page.evaluate(() => { window.canvas.store.set({ view: 'shot' }); localStorage.removeItem('cc-panel-sizes'); });
+  await page.waitForTimeout(200);
+  const rect = (sel) => page.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+  const dragBy = async (sel, dx, dy) => { const r = await rect(sel); const x = r.x + r.w / 2, y = r.y + r.h / 2; await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx, y + dy, { steps: 4 }); await page.mouse.up(); await page.waitForTimeout(250); };
+  const tl0 = await rect('#timeline'), fr0 = await page.evaluate(() => window.canvas.viewport.shotFrame);
+  await dragBy('.cc-resize--top', 0, -120);
+  const tl1 = await rect('#timeline'), fr1 = await page.evaluate(() => window.canvas.viewport.shotFrame);
+  ok(Math.abs(tl1.h - tl0.h - 120) < 3 && fr1.y + fr1.h < tl1.y, `dragging the timeline's top edge makes it taller and the shot frame stays above it (${tl0.h} → ${tl1.h})`);
+  const ch0 = await rect('#prompt');
+  await dragBy('.cc-resize--left', -100, 0);
+  const ch1 = await rect('#prompt'), fr2 = await page.evaluate(() => window.canvas.viewport.shotFrame);
+  ok(Math.abs(ch1.w - ch0.w - 100) < 3 && fr2.x + fr2.w < ch1.x, `dragging the chat's left edge widens it and the shot frame stays clear (${ch0.w} → ${ch1.w})`);
+  ok(JSON.parse(await page.evaluate(() => localStorage.getItem('cc-panel-sizes'))).chat === Math.round(ch1.w), 'panel sizes are remembered');
+  await page.dblclick('.cc-resize--top'); await page.dblclick('.cc-resize--left'); await page.waitForTimeout(250);
+  ok((await rect('#timeline')).h === tl0.h && (await rect('#prompt')).w === ch0.w, 'double-clicking a handle resets it');
   ok(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
 } finally {
   await browser.close();

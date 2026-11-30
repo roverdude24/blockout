@@ -76,7 +76,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .cc-dot--accent { background: var(--cc-accent); }
 .cc-kbd { font-family: var(--cc-mono); font-size: var(--cc-size-sm); padding: 1px 4px; border-radius: 3px; border: 1px solid var(--cc-line); color: var(--cc-text-dim); }
 
-.cc-toast-stack { position: fixed; left: 50%; bottom: calc(128px + var(--stack-h, 0px)); transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; z-index: 50; }
+.cc-toast-stack { position: fixed; left: 50%; bottom: calc(128px + var(--stack-h, 0px) + var(--audio-x, 0px)); transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; z-index: 50; }
 .cc-toast { display: flex; align-items: center; gap: 10px; padding: 6px 10px; pointer-events: auto; animation: cc-in 160ms var(--cc-ease); max-width: 560px; }
 .cc-toast .cc-btn { flex: none; margin: -2px -4px -2px 0; }
 .cc-toast--error { color: var(--cc-danger); }

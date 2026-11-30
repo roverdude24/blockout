@@ -52,6 +52,8 @@ export class Viewport {
     // the timeline grows and shrinks with its shots and the audio lane: keep the shot frame clear of it
     const tlEl = document.getElementById('timeline');
     if (tlEl && typeof ResizeObserver !== 'undefined') new ResizeObserver(() => this.layout()).observe(tlEl);
+    const chatEl = document.getElementById('prompt'); // and of the chat panel, which can be dragged wider
+    if (chatEl && typeof ResizeObserver !== 'undefined') new ResizeObserver(() => this.layout()).observe(chatEl);
     this._lastView = store.state.view;
     store.on('state', (c) => {
       if (c.view) this._applyView();
@@ -392,7 +394,8 @@ export class Viewport {
     this.frameEl.hidden = !shot;
     if (shot) {
       const A = this.shotCam.aspect;
-      const right = store.state.chat ? SAFE.chat : SAFE.side;
+      const chatW = document.getElementById('prompt')?.offsetWidth || 0; // the chat panel can be dragged wider or narrower
+      const right = store.state.chat ? (chatW && chatW < W / 2 ? chatW + 24 : SAFE.chat) : SAFE.side;
       const tl = document.getElementById('timeline'); // the timeline grows with the audio lane
       const bottom = tl ? Math.max(SAFE.bottom, innerHeight - tl.getBoundingClientRect().top + 12) : SAFE.bottom;
       const aw = W - SAFE.side - right, ah = H - SAFE.top - bottom;
