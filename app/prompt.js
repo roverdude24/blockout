@@ -13,8 +13,11 @@ const OPEN_KEY = 'cc-chat-open';
 
 // The render request (blockout-render skill): the Export menu's "Render with Comfy" and the /render command send it.
 export const RENDER_REQUEST = 'Render this timeline with ComfyUI (blockout-render skill). ';
+// The upscale request (blockout-render skill, references/upscale.md): the /upscale command sends it with the latest
+// video in the chat attached.
+export const UPSCALE_REQUEST = 'Upscale the latest video in the chat with SeedVR2 (blockout-render skill). ';
 
-export function mountPrompt(root, { viewport, corner, beside }) {
+export function mountPrompt(root, { viewport, corner, beside, compare }) {
   // ---------- header: agent status, and the selection sent with your message ----------
   const dot = h('span.cc-dot');
   const statusText = h('span.chat-status-text');
@@ -104,11 +107,14 @@ export function mountPrompt(root, { viewport, corner, beside }) {
   //   replying (the server holds its reply to that).
   // /render = Render with Comfy, the same request as the Export menu's item: the message goes out as the render
   //   request with anything typed after it as notes, and can be sent with nothing typed.
+  // /upscale = the upscale request, sent like /render, with the latest video in this chat attached for the agent.
   const COMMANDS = [
     { cmd: '/detail', alias: ['/hd', '/high-detail'], label: 'High detail', icon: 'sparkle',
       about: 'Takes longer: builds a detailed model and checks it from every side before replying' },
     { cmd: '/render', alias: ['/comfy'], label: 'Render with Comfy', icon: 'film', empty: true,
       about: 'Renders the whole timeline into a finished video with ComfyUI. Nothing costs credits until you confirm' },
+    { cmd: '/upscale', alias: ['/upres', '/enhance'], label: 'Upscale video', icon: 'expand', empty: true,
+      about: 'Upscales the latest video in this chat with SeedVR2 on ComfyUI. Nothing costs credits until you confirm' },
   ];
   let mode = null; // the picked command, or null
   const modeChip = h('div.chat-mode', { hidden: true });
@@ -273,6 +279,8 @@ export function mountPrompt(root, { viewport, corner, beside }) {
     const picked = mode, typed = text;
     const detail = picked?.cmd === '/detail';
     if (picked?.cmd === '/render') text = (RENDER_REQUEST + text).trim();
+    const upscale = picked?.cmd === '/upscale';
+    if (upscale) text = (UPSCALE_REQUEST + text).trim();
     input.value = ''; attachments = []; renderTray(); setMode(null); renderCmds();
     hint.hidden = true;
     const res = await store.post('/api/prompt', {
@@ -280,6 +288,7 @@ export function mountPrompt(root, { viewport, corner, beside }) {
       images: ready.filter((a) => a.kind !== 'model').map((a) => a.file),
       models: ready.filter((a) => a.kind === 'model').map((a) => ({ file: a.file, name: a.name })),
       ...(detail ? { detail: 'high' } : {}),
+      ...(upscale && lastVideo ? { video: lastVideo } : {}),
     });
     if (!res.ok) { input.value = typed; attachments = sent; renderTray(); setMode(picked); return; }
     for (const a of sent) if (a.preview) URL.revokeObjectURL(a.preview);
@@ -379,6 +388,13 @@ export function mountPrompt(root, { viewport, corner, beside }) {
     b.classList.add('chat-beside');
     return b;
   }
+  // "Compare": a video that carries a before version (an upscale and its original) opens a wipe compare over the canvas.
+  function compareBtn(f, v) {
+    const b = button({ icon: 'layers', label: 'Compare', kind: 'ghost', title: `Wipe between ${f.compare.name} and ${f.name} over the canvas`,
+      onClick: () => { v.pause(); compare.show({ before: f.compare, after: f, fps: store.doc?.timeline?.fps }); } });
+    b.classList.add('chat-beside', 'chat-compare');
+    return b;
+  }
   // The chat hides while a video is beside the shot and comes back when it closes (not remembered across reloads).
   store.on('state', (c) => { if (c.chat && store.state.chat !== open) setOpen(store.state.chat, { remember: false }); });
   // A file on a reply: a video plays in place, an image opens in a new tab.
@@ -387,6 +403,7 @@ export function mountPrompt(root, { viewport, corner, beside }) {
       const v = h('video', { src: f.url, controls: true, loop: true, playsInline: true, preload: 'metadata', 'aria-label': f.name });
       return h('figure.chat-video', {}, v,
         h('figcaption', {}, h('a', { href: f.url, target: '_blank', rel: 'noopener', title: f.path || 'Open video' }, f.name),
+          ...(compare && f.compare?.url ? [compareBtn(f, v)] : []),
           ...(beside ? [besideBtn(f, v)] : [])));
     }
     return h('a.chat-img', { href: f.url, target: '_blank', rel: 'noopener', title: f.name }, h('img', { src: f.url, alt: f.name, loading: 'lazy' }));
@@ -424,7 +441,11 @@ export function mountPrompt(root, { viewport, corner, beside }) {
     el.addEventListener('pointerleave', () => { if (peek) peek.timer = setTimeout(hidePeek, 1500); });
   }
 
+  // The newest video in the open chat (a render the agent sent), for /upscale.
+  let lastVideo = null;
+  const noteVideo = (m) => { const f = m.files?.filter((x) => x.type === 'video').pop(); if (f) lastVideo = { file: f.file, name: f.name, source: f.source }; };
   function renderMessage(m, live = true) {
+    noteVideo(m);
     if (m.kind === 'progress' && m.progress) {
       // one card per job: later messages for the same job update it where it stands
       const had = jobs.get(m.progress.id);
@@ -462,7 +483,7 @@ export function mountPrompt(root, { viewport, corner, beside }) {
   store.on('prompt', (p) => { prompts.set(p.id, p); renderPrompt(p); });
   store.on('say', (m) => renderMessage(m));
   store.on('history', ({ prompts: ps = [], messages: ms = [] }) => {
-    thread.replaceChildren(); items.clear(); prompts.clear(); asks.clear(); jobs.clear();
+    thread.replaceChildren(); items.clear(); prompts.clear(); asks.clear(); jobs.clear(); lastVideo = null;
     for (const p of ps) prompts.set(p.id, p);
     const all = merge(ps, ms).slice(-200);
     if (!all.length) thread.append(empty);
