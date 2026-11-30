@@ -12,6 +12,7 @@ import { mountSaves } from './saves.js';
 import { audio } from './audio.js';
 import controls from './controls/index.js';
 import { isGlb, hasFiles, notGlbNote, importModels } from './models.js';
+import { panelSize, setPanelSize, resizeHandle } from './panels.js';
 
 const $ = (id) => document.getElementById(id);
 const viewport = new Viewport($('stage'));
@@ -21,6 +22,22 @@ const beside = mountBeside($('stage'));
 viewport.onLayout = (v) => beside.place(v.besideRect);
 viewport.layout();
 const prompt = mountPrompt($('prompt'), { viewport, corner: $('corner'), beside });
+// the chat panel's left edge drags it wider or narrower; the top-right menu and the shot frame follow it
+{
+  const el = $('prompt'), root = document.documentElement;
+  const setW = (w) => root.style.setProperty('--chat-w', `${w}px`);
+  const clampW = (w) => Math.round(Math.max(280, Math.min(Math.max(280, innerWidth - 360), w)));
+  let chatW = panelSize('chat', null);
+  if (chatW != null) setW(chatW);
+  resizeHandle(el, { axis: 'x', edge: 'left', title: 'Drag to resize the chat · double-click to reset',
+    onStart: () => el.offsetWidth,
+    onDrag: (dx, dy, w0) => { chatW = clampW(w0 - dx); setW(chatW); },
+    onEnd: () => setPanelSize('chat', chatW),
+    onReset: () => { chatW = null; root.style.removeProperty('--chat-w'); setPanelSize('chat', null); } });
+  const track = () => root.style.setProperty('--chat-right', `${el.offsetWidth + 12}px`);
+  new ResizeObserver(track).observe(el);
+  track();
+}
 audio.attach();
 window.canvas = { store, viewport, renderer, timeline, audio, beside }; // handy in the devtools console
 
