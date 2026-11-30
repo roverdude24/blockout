@@ -15,7 +15,7 @@ GPU time only.
 - **Settings, tested on a 20 s 1280×720 Seedance render**: `batch_size` 33 frames (4n+1; more is steadier and
   needs more VRAM), `temporal_overlap` 3, `prepend_frames` 4 (cleans up the first second), `color_correction` lab,
   VAE tiles 1024 with 128 overlap, everything offloaded to the CPU between phases. Seed 42.
-- **Length**: the whole clip goes in one run. 20 s at 24 fps took about 20 minutes on Comfy Cloud for each 7B model.
+- **Length**: the whole clip goes in one run. 20 s at 24 fps took about 16 minutes on Comfy Cloud for each 7B model (two runs at once, queue included).
   The output can be a few frames longer or shorter than the source (481 and 476 for a 480-frame source). It
   starts in step with the source, so match the length when you mux (references/upscale.md).
 - **Artifacts**: crunchy, invented texture means the input was too compressed. Use the highest-bitrate copy

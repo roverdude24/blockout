@@ -51,32 +51,42 @@ node pack to install (`ComfyUI-SeedVR2_VideoUpscaler`).
 
 ## 3. Confirm, then go
 
-Upload the input first (free). Then show one card and end your turn. The model is the choice on the card:
+**Where it runs.** The request decides first ("/upscale local", "on my machine", "on cloud"). Next comes the user's last
+choice (`renders/settings.json` → `upscale.where`). Otherwise use what is connected (references/running.md). When both
+Comfy Cloud and a local ComfyUI are connected and neither of those settles it, ask on the card (the `where` question
+below). When only one is connected, drop that question and name the place in the `Runs on` row.
+
+Upload the input to the place it will run (free). Then show one card and end your turn:
 
 ```json
 { "title": "Upscale video", "questions": [
+  { "id": "where", "q": "Where should it run?",
+    "options": [{ "value": "cloud", "label": "Comfy Cloud", "note": "Nothing to set up. Uses cloud GPU time." },
+                { "value": "local", "label": "My ComfyUI", "note": "Free on your GPU." }] },
   { "id": "go", "q": "Upscale this video?",
-    "rows": [["Video", "<name>, <length>s, <w>×<h>"], ["Output", "<W>×<H>"], ["Runs on", "<Comfy Cloud | your GPU>"],
+    "rows": [["Video", "<name>, <length>s, <w>×<h>"], ["Output", "<W>×<H>"], ["Runs on", "<Comfy Cloud | your ComfyUI>"],
              ["Cost", "Cloud GPU time, no estimate | free on your GPU"]],
-    "options": [{ "value": "7b-sharp", "label": "SeedVR 7B Sharp", "note": "Crisp detail. About <n> min." },
-                { "value": "7b", "label": "SeedVR 7B", "note": "Softer, the most natural texture. About <n> min." },
-                { "value": "3b", "label": "SeedVR 3B", "note": "Fastest, a little gritty. About <n> min." }, "Not yet"],
+    "options": [{ "value": "7b-sharp", "label": "SeedVR 7B Sharp", "note": "Crisp detail." },
+                { "value": "7b", "label": "SeedVR 7B", "note": "Softer, the most natural texture." },
+                { "value": "3b", "label": "SeedVR 3B", "note": "Fastest, a little gritty." }, "Not yet"],
     "other": "Change something" } ] }
 ```
 
-Put the user's last choice (`renders/settings.json`) first, otherwise SeedVR 7B Sharp first. When the request
-names a model, show only that option and "Not yet". Locally, without the SeedVR2 node pack, show only
-SeedVR 3B. Only `7b-sharp`, `7b` or `3b` is a go. Each maps to a recipe:
-`upscale-seedvr2-7b` with `seedvr2_ema_7b_sharp_fp16`, the same recipe with `seedvr2_ema_7b_fp16`, and
-`upscale-seedvr2-3b-core`. Times on Comfy Cloud: about 1 minute per second of video for 7B and half that for 3B
-(20 s took about 20 and 11 minutes). Use the last `upscale.json` with the same recipe when there is one.
-Partner nodes are not involved, so `estimate_credits` has nothing to price. Cloud GPU time still costs credits,
-so the card says so.
+The options carry no time estimates: the time goes on the progress card (step 4). When the `where` question is
+shown and you can't know the place for the rows yet, leave `Runs on` and `Cost` out. Put the user's last choices
+(`renders/settings.json`) first, otherwise Comfy Cloud and SeedVR 7B Sharp. When the request names a model, show only
+that option and "Not yet". Locally, without the SeedVR2 node pack, show only SeedVR 3B. Only `7b-sharp`, `7b` or `3b`
+is a go. Each maps to a recipe: `upscale-seedvr2-7b` with `seedvr2_ema_7b_sharp_fp16`, the same recipe with
+`seedvr2_ema_7b_fp16`, and `upscale-seedvr2-3b-core`. Partner nodes are not involved, so `estimate_credits` has
+nothing to price. Cloud GPU time still costs credits, so the card says so.
 
 ## 4. Run, then put the audio back
 
 Run it as in SKILL.md step 5 (references/running.md), with a progress card
-(`--steps "Upload|Queue|Upscale|Download"`). Save the download as `<folder>/upscaled-raw.mp4`.
+(`--steps "Upload|Queue|Upscale|Download"`). Pass `--eta` in seconds. Take it from the last `upscale.json` with the
+same recipe, model and where (`seconds`, scaled by the video length). With none, use what was measured on Comfy Cloud
+for a 20 s 720p video at 1440p: about 16 min for either 7B model (about 48 s per second of video) and about 11 min for 3B (about 33 s per second of video). Leave `--eta` out for a local run
+with no earlier `upscale.json`. Save the download as `<folder>/upscaled-raw.mp4`.
 
 The output frame count can be off by a few frames from the input (481 or 476 frames for a 480-frame source).
 It starts in step with the source. Mux the audio and match the source's length:
@@ -94,7 +104,7 @@ Then show the result:
 
 ```bash
 node bin/canvas.mjs say --reply <promptId> --attach <folder>/seedvr-7b-sharp-1440p.mp4 --compare <the chosen video> \
-  "Upscaled to 2560×1440 with SeedVR 7B Sharp in 19 min. Compare wipes between it and the original. Saved in <folder>."
+  "Upscaled to 2560×1440 with SeedVR 7B Sharp in 16 min. Compare wipes between it and the original. Saved in <folder>."
 ```
 
 `--compare` puts a **Compare** button under the video. It opens a wipe compare over the canvas: the original on
