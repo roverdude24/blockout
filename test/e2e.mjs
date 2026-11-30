@@ -852,6 +852,33 @@ try {
       ok(Math.abs(a - v) < 0.1, `the audio lasts as long as the whole cut (video ${v.toFixed(2)} s, audio ${a.toFixed(2)} s)`);
     } catch { console.log('     (ffprobe not available, skipped)'); }
   }
+  { // Play all into a shot shorter than the one before: the next shot's doc can land before the switch's reply,
+    // and its time clamp must not read as a seek (that restarted the sound at the end of the shot and skipped it)
+    const s2 = await page.evaluate(() => window.canvas.store.doc.shot);
+    cli('timeline', '--duration', '1');
+    cli('shot-add', '--stay');
+    await page.waitForFunction(() => window.canvas.store.doc.shots.length === 3);
+    const [, , s3] = await page.evaluate(() => window.canvas.store.doc.shots.map((s) => s.id));
+    // hold the switch's reply back so the doc always arrives first, as it often does on a real machine
+    await page.route('**/api/op', async (route) => { const res = await route.fetch(); await new Promise((r) => setTimeout(r, 300)); await route.fulfill({ response: res }).catch(() => {}); });
+    await page.evaluate(async () => {
+      const { store } = window.canvas;
+      await store.op({ op: 'shot.use', id: 'shot-1' }, 'switch shot', { amend: true });
+      window.__starts = []; window.__visits = [];
+      store.on('doc', (d) => { const v = window.__visits; if (v[v.length - 1]?.shot !== d.shot) v.push({ shot: d.shot, at: performance.now() }); });
+      store.set({ playAll: true, loop: false, time: store.doc.timeline.duration - 0.3 });
+      store.set({ playing: true });
+    });
+    await page.waitForFunction((s3) => window.canvas.store.doc.shot === s3 || !window.canvas.store.state.playing, s3, { timeout: 8000 });
+    const r = await page.evaluate(() => { const { store } = window.canvas; store.set({ playing: false, playAll: false }); return { starts: window.__starts.length, visits: window.__visits }; });
+    await page.unroute('**/api/op');
+    const v2 = r.visits.findIndex((v) => v.shot === s2), inS2 = v2 >= 0 && r.visits[v2 + 1] ? (r.visits[v2 + 1].at - r.visits[v2].at) / 1000 : 0;
+    ok(r.starts === 1 && inS2 > 0.8, `Play all plays the whole of a shorter next shot (${inS2.toFixed(2)} s of its 1 s, ${r.starts} source start${r.starts === 1 ? '' : 's'})`);
+    cli('shot-rm', s3);
+    await page.waitForFunction(() => window.canvas.store.doc.shots.length === 2);
+    cli('shot', s2);
+    await page.waitForFunction((s2) => window.canvas.store.doc.shot === s2, s2);
+  }
   cli('shot-rm', await page.evaluate(() => window.canvas.store.doc.shot));
   await page.waitForFunction(() => window.canvas.store.doc.shots.length === 1);
   cli('audio', '--offset', '-0.25', '--in', 'none', '--out', 'none');
