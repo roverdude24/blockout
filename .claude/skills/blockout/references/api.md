@@ -179,6 +179,11 @@ the chat. The text is optional with a file. Files are copied to `.canvas/uploads
 from as `source`. A prompt sent with `/upscale` carries the latest video in the chat as `video` (`{ file, name, path, source? }`),
 printed as a `video (the latest in the chat): …` line. That request belongs to the blockout-render skill.
 
+`canvas say --attach after.mp4 --compare before.mp4 "text"`: the first attached video also carries an earlier version
+of itself (an upscale and its original, two takes). Its chat file gets `compare: { file, name, path, source }`, and a
+**Compare** button under it opens a wipe compare over the canvas area. That overlay has the before video left of a line
+the user drags and the after video right of it, played in step, with zoom and pan.
+
 ## Question cards and keys
 
 `canvas ask <card.json | - | '{…}'> [--reply id] [--title "…"]` asks the user in the chat with a card instead of

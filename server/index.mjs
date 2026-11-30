@@ -852,8 +852,15 @@ export function startServer({ port = 5317, host = '127.0.0.1', scene, quiet = fa
       const rv = kind !== 'working' && done && reply ? reviewFor(reply) : null;
       if (rv) { const why = reviewBlock(rv); if (why) return json(res, 409, { ok: false, error: `${why} Nothing was sent to the chat.` }); }
       const entry = { from: 'agent', text: String(text || ''), reply, kind, at: Date.now() };
-      const attached = (Array.isArray(files) ? files : []).map((f) => ({ file: path.basename(String(f?.file || f)), name: f?.name && path.basename(String(f.name)), source: realFile(f?.source) }))
-        .filter((f) => CHAT_FILE[path.extname(f.file).toLowerCase()] && fs.existsSync(path.join(uploadsDir, f.file))).slice(0, 8).map((f) => chatFile(f.file, f.name, f.source));
+      const one = (f) => ({ file: path.basename(String(f?.file || f)), name: f?.name && path.basename(String(f.name)), source: realFile(f?.source) });
+      const there = (f) => CHAT_FILE[path.extname(f.file).toLowerCase()] && fs.existsSync(path.join(uploadsDir, f.file));
+      // compare: a video can carry a before version (canvas say --compare), for a wipe compare in the canvas
+      const attached = (Array.isArray(files) ? files : []).map((f) => ({ ...one(f), compare: f?.compare ? one(f.compare) : null }))
+        .filter(there).slice(0, 8).map((f) => {
+          const c = chatFile(f.file, f.name, f.source);
+          if (c.type === 'video' && f.compare && there(f.compare) && CHAT_FILE[path.extname(f.compare.file).toLowerCase()] === 'video') c.compare = chatFile(f.compare.file, f.compare.name, f.compare.source);
+          return c;
+        });
       if (attached.length) entry.files = attached;
       if (!entry.text && !attached.length) return json(res, 400, { ok: false, error: 'empty message' });
       if (kind === 'working' && !attached.length && stillWorking(entry.text)) return json(res, 200, { ok: true });

@@ -17,7 +17,7 @@ export const RENDER_REQUEST = 'Render this timeline with ComfyUI (blockout-rende
 // video in the chat attached.
 export const UPSCALE_REQUEST = 'Upscale the latest video in the chat with SeedVR2 (blockout-render skill). ';
 
-export function mountPrompt(root, { viewport, corner, beside }) {
+export function mountPrompt(root, { viewport, corner, beside, compare }) {
   // ---------- header: agent status, and the selection sent with your message ----------
   const dot = h('span.cc-dot');
   const statusText = h('span.chat-status-text');
@@ -388,6 +388,13 @@ export function mountPrompt(root, { viewport, corner, beside }) {
     b.classList.add('chat-beside');
     return b;
   }
+  // "Compare": a video that carries a before version (an upscale and its original) opens a wipe compare over the canvas.
+  function compareBtn(f, v) {
+    const b = button({ icon: 'layers', label: 'Compare', kind: 'ghost', title: `Wipe between ${f.compare.name} and ${f.name} over the canvas`,
+      onClick: () => { v.pause(); compare.show({ before: f.compare, after: f, fps: store.doc?.timeline?.fps }); } });
+    b.classList.add('chat-beside', 'chat-compare');
+    return b;
+  }
   // The chat hides while a video is beside the shot and comes back when it closes (not remembered across reloads).
   store.on('state', (c) => { if (c.chat && store.state.chat !== open) setOpen(store.state.chat, { remember: false }); });
   // A file on a reply: a video plays in place, an image opens in a new tab.
@@ -396,6 +403,7 @@ export function mountPrompt(root, { viewport, corner, beside }) {
       const v = h('video', { src: f.url, controls: true, loop: true, playsInline: true, preload: 'metadata', 'aria-label': f.name });
       return h('figure.chat-video', {}, v,
         h('figcaption', {}, h('a', { href: f.url, target: '_blank', rel: 'noopener', title: f.path || 'Open video' }, f.name),
+          ...(compare && f.compare?.url ? [compareBtn(f, v)] : []),
           ...(beside ? [besideBtn(f, v)] : [])));
     }
     return h('a.chat-img', { href: f.url, target: '_blank', rel: 'noopener', title: f.name }, h('img', { src: f.url, alt: f.name, loading: 'lazy' }));

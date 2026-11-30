@@ -889,6 +889,14 @@ test('say --attach: a reply carries a video, served with byte ranges so it can b
     assert.deepEqual([log[0].text, f.type, f.name, log[1].text], ['Render done', 'video', 'my render.mp4', '']);
     assert.ok(fs.existsSync(f.path) && f.url.startsWith('/uploads/'));
     assert.equal(f.source, video); // where the agent's file came from, for /upscale
+    // --compare: the video carries its before version, for the wipe compare
+    const before = path.join(dir, 'before.mp4');
+    fs.writeFileSync(before, Buffer.from('abc'));
+    cli('say', '--attach', video, '--compare', before, 'Upscaled');
+    const last = fs.readFileSync(path.join(dir, '.canvas', 'log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).pop();
+    assert.deepEqual([last.files[0].compare.name, last.files[0].compare.type, last.files[0].compare.source], ['before.mp4', 'video', before]);
+    assert.ok(fs.existsSync(last.files[0].compare.path));
+    assert.throws(() => cli('say', '--attach', path.join(dir, 'notes.png'), '--compare', before), /no such file|--compare needs a video/);
     // a prompt about a chat video (/upscale) carries it, with the original; a made-up file or source is dropped
     const sent = await (await fetch(`${base}/api/prompt`, { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ text: 'Upscale the latest video in the chat', video: { file: f.file, name: f.name, source: f.source } }) })).json();

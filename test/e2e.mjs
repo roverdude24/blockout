@@ -711,6 +711,30 @@ try {
       `sending it queues the upscale request with the video attached (${got.split('\n').slice(0, 2).join(' / ')})`);
   }
 
+  // Compare: a reply video with a before version (canvas say --compare) opens a wipe compare over the canvas
+  {
+    const before = path.join(dir, 'before.mp4'), after = path.join(dir, 'after.mp4');
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=24:duration=2', '-pix_fmt', 'yuv420p', before]);
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=24:duration=2', '-pix_fmt', 'yuv420p', after]);
+    cli('say', '--attach', after, '--compare', before, 'Upscaled');
+    await page.waitForSelector('.chat-compare');
+    await page.click('.chat-compare');
+    await page.waitForFunction(() => { const v = document.querySelectorAll('.compare video'); return !document.querySelector('.compare').hidden && [...v].every((x) => x.readyState >= 2); });
+    const r = await page.evaluate(() => {
+      const c = document.querySelector('.compare').getBoundingClientRect(), chat = document.querySelector('#prompt').getBoundingClientRect(), tl = document.querySelector('#timeline').getBoundingClientRect();
+      return { right: c.right, chatLeft: chat.left, bottom: c.bottom, tlTop: tl.top, labels: [...document.querySelectorAll('.compare-label')].map((l) => l.textContent) };
+    });
+    ok(r.right <= r.chatLeft && r.bottom <= r.tlTop && r.labels.join('|') === 'before.mp4|after.mp4', `Compare opens over the canvas area, clear of the chat and timeline (${JSON.stringify(r)})`);
+    const box = await page.locator('.compare-view').boundingBox();
+    await page.mouse.click(box.x + box.width * 0.25, box.y + box.height / 2);
+    ok(await page.$eval('.compare-before', (e) => /inset\(0(px)? 75%/.test(e.style.clipPath)), 'clicking in the view moves the wipe line there');
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, -600);
+    ok(await page.$eval('.compare-zoom', (e) => parseFloat(e.textContent) > 1), 'scrolling zooms in');
+    await page.keyboard.press('Escape');
+    ok(await page.$eval('.compare', (e) => e.hidden), 'Esc closes it');
+  }
+
   // --- question cards: one question at a time, a key block that keeps the key from the agent ---
   {
     const wasOpen = await page.isVisible('.chat');

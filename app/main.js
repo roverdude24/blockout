@@ -6,6 +6,7 @@ import { Viewport } from './viewport.js';
 import { mountTimeline } from './timeline.js';
 import { mountPrompt } from './prompt.js';
 import { mountBeside } from './beside.js';
+import { mountCompare } from './compare.js';
 import { createRenderer } from './render.js';
 import { h, button, segmented, panel, toast, kbd } from './ui/kit.js';
 import { mountSaves } from './saves.js';
@@ -19,9 +20,10 @@ const viewport = new Viewport($('stage'));
 const renderer = createRenderer(viewport);
 const timeline = mountTimeline($('timeline'), { viewport, exporter: renderer });
 const beside = mountBeside($('stage'));
-viewport.onLayout = (v) => beside.place(v.besideRect);
+const compare = mountCompare(document.body);
+viewport.onLayout = (v) => { beside.place(v.besideRect); compare.place(); };
 viewport.layout();
-const prompt = mountPrompt($('prompt'), { viewport, corner: $('corner'), beside });
+const prompt = mountPrompt($('prompt'), { viewport, corner: $('corner'), beside, compare });
 // the chat panel's left edge drags it wider or narrower; the top-right menu and the shot frame follow it
 {
   const el = $('prompt'), root = document.documentElement;
@@ -39,7 +41,7 @@ const prompt = mountPrompt($('prompt'), { viewport, corner: $('corner'), beside 
   track();
 }
 audio.attach();
-window.canvas = { store, viewport, renderer, timeline, audio, beside }; // handy in the devtools console
+window.canvas = { store, viewport, renderer, timeline, audio, beside, compare }; // handy in the devtools console
 
 // ---------- selection chip (top left) ----------
 const selName = h('span.cc-mono.sel-name');

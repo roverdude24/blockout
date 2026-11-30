@@ -83,7 +83,7 @@ It starts in step with the source. Mux the audio and match the source's length:
 
 ```bash
 N=$(ffprobe -v error -select_streams v -count_frames -show_entries stream=nb_read_frames -of csv=p=0 <input>)
-ffmpeg -i <folder>/upscaled-raw.mp4 -i <audio from the chosen video> -map 0:v -map 1:a -c:v copy -c:a copy -frames:v $N <folder>/upscaled.mp4
+ffmpeg -i <folder>/upscaled-raw.mp4 -i <audio from the chosen video> -map 0:v -map 1:a -c:v copy -c:a copy -frames:v $N <folder>/<model>-<size>.mp4
 ```
 
 When the output is shorter, re-encode it with the last frame held:
@@ -93,11 +93,14 @@ Write `upscale.json`:
 Then show the result:
 
 ```bash
-node bin/canvas.mjs say --reply <promptId> --attach <folder>/upscaled.mp4 "Upscaled to 2560×1440 with SeedVR 7B Sharp in 19 min. Saved in <folder>."
+node bin/canvas.mjs say --reply <promptId> --attach <folder>/seedvr-7b-sharp-1440p.mp4 --compare <the chosen video> \
+  "Upscaled to 2560×1440 with SeedVR 7B Sharp in 19 min. Compare wipes between it and the original. Saved in <folder>."
 ```
 
-Large files (over 1 GB) cannot go in the chat. Give the path instead. Offer a wipe comparison only if the
-user asks for one.
+`--compare` puts a **Compare** button under the video. It opens a wipe compare over the canvas: the original on
+the left of the line, the upscale on the right. Name the upscaled file after the model and size, for example
+`seedvr-7b-sharp-1440p.mp4`, because the file names label the two sides. Large files (over 1 GB) cannot go in the
+chat. Give the path instead.
 
 ## Follow-ups
 
