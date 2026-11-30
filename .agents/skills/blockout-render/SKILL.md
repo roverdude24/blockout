@@ -37,7 +37,7 @@ workflow JSON and never talks to ComfyUI.
 
 A request that starts "Upscale the latest video in the chat" (the `/upscale` command), or any request to
 upscale a render, follows **references/upscale.md** instead of the flow below. That flow uses the built-in
-`upscale-seedvr2-7b` recipe (7B sharp by default) or `upscale-seedvr2-3b-core`. The rules above still apply.
+`upscale-seedvr2-7b` recipe (SeedVR 7B Sharp or SeedVR 7B) or `upscale-seedvr2-3b-core` (SeedVR 3B): the user picks on the confirm card. The rules above still apply.
 
 ## Flow
 

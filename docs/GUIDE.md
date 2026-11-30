@@ -124,9 +124,9 @@ format) in `scenes/recipes/`. There is no ComfyUI code in Blockout itself.
 
 **Upscale.** Type `/upscale` in the chat to upscale the latest video there (usually your last render) with
 SeedVR2: 2× by default, so 720p becomes 1440p. Add notes after it, such as `1080p` or `use plain 7B`. The agent
-uses the cleanest copy of the render, shows a confirm card (7B sharp or the softer 7B), and puts your audio back.
+uses the cleanest copy of the render, shows a confirm card where you pick the model (SeedVR 7B Sharp, SeedVR 7B or the faster SeedVR 3B), and puts your audio back.
 The result plays in the chat and is saved next to the render. It runs on open weights, so it is free on your
-own GPU. On Comfy Cloud it costs GPU time, about 20 minutes for 20 seconds of video.
+own GPU. On Comfy Cloud it costs GPU time: for 20 seconds of video, about 20 minutes with 7B and 11 with 3B.
 
 ## Saving and loading
 

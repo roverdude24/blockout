@@ -51,22 +51,27 @@ node pack to install (`ComfyUI-SeedVR2_VideoUpscaler`).
 
 ## 3. Confirm, then go
 
-Upload the input first (free). Then show one card and end your turn:
+Upload the input first (free). Then show one card and end your turn. The model is the choice on the card:
 
 ```json
 { "title": "Upscale video", "questions": [
   { "id": "go", "q": "Upscale this video?",
-    "rows": [["Video", "<name>, <length>s, <w>×<h>"], ["Output", "<W>×<H>, <model>"], ["Time", "about <n> min on <Comfy Cloud | your GPU>"],
+    "rows": [["Video", "<name>, <length>s, <w>×<h>"], ["Output", "<W>×<H>"], ["Runs on", "<Comfy Cloud | your GPU>"],
              ["Cost", "Cloud GPU time, no estimate | free on your GPU"]],
-    "options": [{ "value": "go", "label": "Upscale", "note": "7B sharp: crisper." },
-                { "value": "go-7b", "label": "Upscale with 7B", "note": "Softer, the most natural texture." }, "Not yet"],
+    "options": [{ "value": "7b-sharp", "label": "SeedVR 7B Sharp", "note": "Crisp detail. About <n> min." },
+                { "value": "7b", "label": "SeedVR 7B", "note": "Softer, the most natural texture. About <n> min." },
+                { "value": "3b", "label": "SeedVR 3B", "note": "Fastest, a little gritty. About <n> min." }, "Not yet"],
     "other": "Change something" } ] }
 ```
 
-Drop the second option when the user already named a model. Only `go` or `go-7b` is a go. Time: about
-1 minute per second of video for 7B on Comfy Cloud, and half that for 3B. Use the last `upscale.json` with the
-same recipe when there is one. Partner nodes are not involved, so `estimate_credits` has nothing to price.
-Cloud GPU time still costs credits, so the card says so.
+Put the user's last choice (`renders/settings.json`) first, otherwise SeedVR 7B Sharp first. When the request
+names a model, show only that option and "Not yet". Locally, without the SeedVR2 node pack, show only
+SeedVR 3B. Only `7b-sharp`, `7b` or `3b` is a go. Each maps to a recipe:
+`upscale-seedvr2-7b` with `seedvr2_ema_7b_sharp_fp16`, the same recipe with `seedvr2_ema_7b_fp16`, and
+`upscale-seedvr2-3b-core`. Times on Comfy Cloud: about 1 minute per second of video for 7B and half that for 3B
+(20 s took about 20 and 11 minutes). Use the last `upscale.json` with the same recipe when there is one.
+Partner nodes are not involved, so `estimate_credits` has nothing to price. Cloud GPU time still costs credits,
+so the card says so.
 
 ## 4. Run, then put the audio back
 
@@ -88,7 +93,7 @@ Write `upscale.json`:
 Then show the result:
 
 ```bash
-node bin/canvas.mjs say --reply <promptId> --attach <folder>/upscaled.mp4 "Upscaled to 2560×1440 with SeedVR2 7B sharp in 19 min. Saved in <folder>."
+node bin/canvas.mjs say --reply <promptId> --attach <folder>/upscaled.mp4 "Upscaled to 2560×1440 with SeedVR 7B Sharp in 19 min. Saved in <folder>."
 ```
 
 Large files (over 1 GB) cannot go in the chat. Give the path instead. Offer a wipe comparison only if the
