@@ -106,7 +106,7 @@ land in `scenes/exports/`.
 
 ## Render with ComfyUI
 
-Optional. Choose **Render with Comfy** in the Export menu, or ask in the chat ("render this with Seedance").
+Optional. Choose **Render with Comfy** in the Export menu, type `/render` in the chat (add notes after it if you like), or ask in the chat ("render this with Seedance").
 The whole timeline goes over as one reference video and comes back as one render.
 
 The agent asks for what it needs with question cards: your reference images, the model, and an API key if one

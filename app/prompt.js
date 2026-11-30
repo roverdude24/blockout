@@ -11,6 +11,9 @@ import { isGlb, uploadModel } from './models.js';
 
 const OPEN_KEY = 'cc-chat-open';
 
+// The render request (blockout-render skill): the Export menu's "Render with Comfy" and the /render command send it.
+export const RENDER_REQUEST = 'Render this timeline with ComfyUI (blockout-render skill). ';
+
 export function mountPrompt(root, { viewport, corner, beside }) {
   // ---------- header: agent status, and the selection sent with your message ----------
   const dot = h('span.cc-dot');
@@ -96,22 +99,29 @@ export function mountPrompt(root, { viewport, corner, beside }) {
   const attachBtn = h('button.cc-btn.cc-btn--ghost.cc-btn--icon.chat-attach', { type: 'button', title: 'Add images or .glb models (or paste / drop them)' }, icon('image'));
   const tray = h('div.chat-tray', { hidden: true });
   // Slash commands: type "/" at the start of a message to pick one. A picked command shows as a chip above the text
-  // and applies to that message only. /detail = High detail: the agent builds a detailed model, then reviews it from
-  // every side and fixes it before replying (the server holds its reply to that).
+  // and applies to that message only (one command at a time).
+  // /detail = High detail: the agent builds a detailed model, then reviews it from every side and fixes it before
+  //   replying (the server holds its reply to that).
+  // /render = Render with Comfy, the same request as the Export menu's item: the message goes out as the render
+  //   request with anything typed after it as notes, and can be sent with nothing typed.
   const COMMANDS = [
     { cmd: '/detail', alias: ['/hd', '/high-detail'], label: 'High detail', icon: 'sparkle',
       about: 'Takes longer: builds a detailed model and checks it from every side before replying' },
+    { cmd: '/render', alias: ['/comfy'], label: 'Render with Comfy', icon: 'film', empty: true,
+      about: 'Renders the whole timeline into a finished video with ComfyUI. Nothing costs credits until you confirm' },
   ];
-  let highDetail = false;
+  let mode = null; // the picked command, or null
   const modeChip = h('div.chat-mode', { hidden: true });
   const cmdMenu = h('div.chat-cmds', { hidden: true, role: 'listbox', 'aria-label': 'Commands' });
   let cmdMatches = [], cmdIndex = 0;
-  function setDetail(on) {
-    highDetail = on;
-    modeChip.hidden = !on;
-    modeChip.replaceChildren(...(on ? [icon('sparkle'), h('span', {}, 'High detail'),
-      h('button.chat-mode-x', { type: 'button', title: 'Remove', 'aria-label': 'Remove High detail', onClick: () => { setDetail(false); input.focus(); } }, icon('close'))] : []));
-    modeChip.title = on ? COMMANDS[0].about : '';
+  function setMode(c) {
+    mode = c || null;
+    modeChip.hidden = !mode;
+    modeChip.dataset.cmd = mode ? mode.cmd.slice(1) : '';
+    modeChip.replaceChildren(...(mode ? [icon(mode.icon), h('span', {}, mode.label),
+      h('button.chat-mode-x', { type: 'button', title: 'Remove', 'aria-label': `Remove ${mode.label}`, onClick: () => { setMode(null); input.focus(); } }, icon('close'))] : []));
+    modeChip.title = mode ? mode.about : '';
+    autosize();
   }
   const findCmd = (word) => COMMANDS.find((c) => c.cmd === word || c.alias.includes(word));
   function renderCmds() {
@@ -125,7 +135,7 @@ export function mountPrompt(root, { viewport, corner, beside }) {
     }, h('span.chat-cmd-name', {}, icon(c.icon), c.cmd, h('span.chat-cmd-label', {}, c.label)), h('span.chat-cmd-about', {}, c.about))));
   }
   function pickCmd(c) {
-    if (c.cmd === '/detail') setDetail(true);
+    setMode(c);
     input.value = '';
     input.dispatchEvent(new Event('input'));
     input.focus();
@@ -254,14 +264,16 @@ export function mountPrompt(root, { viewport, corner, beside }) {
     // a command typed out in full ("/detail a red car") works without picking it from the menu
     const lead = /^(\/\S+)(?:\s+|$)/.exec(text);
     if (lead && findCmd(lead[1].toLowerCase())) { pickCmd(findCmd(lead[1].toLowerCase())); text = text.slice(lead[0].length).trim(); input.value = text; }
-    if (!text && highDetail && !readyFiles().length) return;
+    if (!text && mode && !mode.empty && !readyFiles().length) return;
     if (attachments.some((a) => a.pending)) return;
     const ready = readyFiles();
-    if (!text && !ready.length) return;
+    if (!text && !ready.length && !mode?.empty) return;
     if (view !== 'current') showCurrent();
     const sent = attachments;
-    const detail = highDetail;
-    input.value = ''; attachments = []; renderTray(); setDetail(false); renderCmds();
+    const picked = mode, typed = text;
+    const detail = picked?.cmd === '/detail';
+    if (picked?.cmd === '/render') text = (RENDER_REQUEST + text).trim();
+    input.value = ''; attachments = []; renderTray(); setMode(null); renderCmds();
     hint.hidden = true;
     const res = await store.post('/api/prompt', {
       text, context: context(),
@@ -269,7 +281,7 @@ export function mountPrompt(root, { viewport, corner, beside }) {
       models: ready.filter((a) => a.kind === 'model').map((a) => ({ file: a.file, name: a.name })),
       ...(detail ? { detail: 'high' } : {}),
     });
-    if (!res.ok) { input.value = text; attachments = sent; renderTray(); setDetail(detail); return; }
+    if (!res.ok) { input.value = typed; attachments = sent; renderTray(); setMode(picked); return; }
     for (const a of sent) if (a.preview) URL.revokeObjectURL(a.preview);
   }
   // Start a request for the user: open the chat, put the text in the composer (in front of a draft) and show
@@ -289,7 +301,7 @@ export function mountPrompt(root, { viewport, corner, beside }) {
     const h_ = input.scrollHeight;
     input.style.height = `${Math.min(MAX, h_)}px`;
     input.classList.toggle('is-capped', h_ > MAX);
-    send.disabled = attachments.some((a) => a.pending) || (!input.value.trim() && !readyFiles().length);
+    send.disabled = attachments.some((a) => a.pending) || (!input.value.trim() && !readyFiles().length && !mode?.empty);
   }
   input.addEventListener('input', autosize);
   input.addEventListener('input', () => { if (!input.value) hint.hidden = true; });
@@ -308,7 +320,7 @@ export function mountPrompt(root, { viewport, corner, beside }) {
       if ((e.key === 'Enter' && !e.shiftKey && !e.isComposing) || e.key === 'Tab') { e.preventDefault(); pickCmd(cmdMatches[cmdIndex]); return; }
       if (e.key === 'Escape') { e.preventDefault(); cmdMenu.hidden = true; return; }
     }
-    if (e.key === 'Backspace' && highDetail && input.selectionStart === 0 && input.selectionEnd === 0) { e.preventDefault(); setDetail(false); return; }
+    if (e.key === 'Backspace' && mode && input.selectionStart === 0 && input.selectionEnd === 0) { e.preventDefault(); setMode(null); return; }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
     if (e.key === 'Escape') input.blur();
   });
