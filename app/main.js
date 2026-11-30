@@ -252,7 +252,9 @@ function frame(now) {
   last = now;
   if (store.doc && store.state.playing) {
     const D = store.doc.timeline.duration;
-    if (lastT !== null && Math.abs(store.state.time - lastT) > 1e-6) audio.play(store.state.time); // seeked while playing
+    // seeked while playing. Not during a Play all switch: the next shot's doc can land before the switch
+    // resolves and clamp the time to its length, which is no seek (restarting there skipped the shot)
+    if (!switching && lastT !== null && Math.abs(store.state.time - lastT) > 1e-6) audio.play(store.state.time);
     let t = audio.now() ?? store.state.time + dt;
     if (t >= D && store.state.playAll && store.doc.shots.length > 1) {
       // Play all: hold the last frame while the next shot comes in, then carry on from its start
