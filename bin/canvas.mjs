@@ -147,6 +147,8 @@ Prompts from the canvas
   canvas say "text" [--reply <promptId>] [--working]   message shown in the canvas
              [--attach file[,file…]]        ...carrying videos or images that play / show in the chat
                                             (mp4, webm, mov, png, jpg, webp, gif; text is optional then)
+             [--compare before.mp4]         ...the first video also carries this earlier version: "Compare" under it
+                                            opens a wipe between the two over the canvas (an upscale and its original)
   canvas ask <card.json | - | '{…}'> [--reply <promptId>] [--title "…"]
                                             ask the user in the chat with a question card: the questions show one
                                             at a time (choices, text, images, a text to review, an API key) and the answers come
@@ -329,6 +331,7 @@ function formatPrompt(p) {
   if (p.images?.length) lines.push(`images attached (open each with your Read tool): ${p.images.map((i) => i.path).join(' | ')}`);
   if (p.models?.length) lines.push(`GLB models attached, NOT in the scene yet (add one only if the message asks, with: canvas import <path> [--pos x,y,z]): ${p.models.map((m) => `${m.name} → ${m.path}`).join(' | ')}`);
   if (p.detail === 'high') lines.push(HIGH_DETAIL);
+  if (p.video) lines.push(`video (the latest in the chat): ${p.video.source ? `${p.video.source} (the original; the chat's copy is ${p.video.path})` : `${p.video.path} (the chat's copy)`}`);
   if (c.selection?.length) lines.push(`selected: ${c.selection.join(' | ')}`);
   if (c.time != null) lines.push(`${c.shot ? `shot: ${c.shot}, ` : ''}playhead: ${Number(c.time).toFixed(2)}s of ${c.duration}s, view: ${c.view}${c.key ? `, key: ${c.key}` : ''}`);
   if (c.camera) lines.push(`camera: pos=${c.camera.position.map((v) => +v.toFixed(2)).join(',')} target=${c.camera.target.map((v) => +v.toFixed(2)).join(',')} fov=${+c.camera.fov.toFixed(1)}`);
@@ -829,15 +832,21 @@ const commands = {
     const text = pos.join(' ');
     const attach = flags.attach && flags.attach !== true ? String(flags.attach).split(',').map((f) => f.trim()).filter(Boolean) : [];
     if (!text && !attach.length) throw new Error('usage: canvas say "message" [--reply <promptId>] [--attach file.mp4]');
-    const files = [];
-    for (const f of attach) {
+    const upload = async (f) => {
       const file = path.resolve(f);
       if (!fs.existsSync(file)) throw new Error(`no such file: ${f}`);
       const res = await fetch(`${BASE}/api/chat/file?name=${encodeURIComponent(path.basename(file))}`, { method: 'POST', body: fs.readFileSync(file) })
         .catch(() => { throw new Error(`canvas server is not running at ${BASE}`); });
       const up = await res.json();
       if (!up.ok) throw new Error(up.error);
-      files.push({ file: up.file, name: up.name });
+      return { file: up.file, name: up.name, source: file };
+    };
+    const files = [];
+    for (const f of attach) files.push(await upload(f));
+    // --compare before.mp4: the first attached video carries it, and "Compare" under it wipes between the two
+    if (flags.compare && flags.compare !== true) {
+      if (!/\.(mp4|webm|mov)$/i.test(files[0]?.file || '')) throw new Error('--compare needs a video in --attach: canvas say --attach after.mp4 --compare before.mp4');
+      files[0].compare = await upload(String(flags.compare));
     }
     await api('POST', '/api/say', { text, files, reply: flags.reply, done: !flags.working, kind: flags.kind || (flags.working ? 'working' : 'info') });
     out(files.length ? `sent with ${files.length} attachment${files.length === 1 ? '' : 's'}` : 'sent');

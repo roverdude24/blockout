@@ -1,6 +1,6 @@
 ---
 name: blockout-render
-description: Turn a Blockout export (the whole timeline, every shot, as one reference video) into a finished video by running a ComfyUI reference-to-video workflow (Seedance 2.5 or any saved "recipe") on Comfy Cloud or the user's local ComfyUI. Use only when the user asks to render, generate or "run through Comfy / Seedance" a Blockout timeline or shot, asks for another take of a render, or asks to save or adapt a ComfyUI workflow for Blockout. Not for building the scene or camera (that is the blockout skill), and not for general ComfyUI work.
+description: Turn a Blockout export (the whole timeline, every shot, as one reference video) into a finished video by running a ComfyUI reference-to-video workflow (Seedance 2.5 or any saved "recipe") on Comfy Cloud or the user's local ComfyUI. Use only when the user asks to render, generate or "run through Comfy / Seedance" a Blockout timeline or shot, asks for another take of a render, asks to upscale a render or the latest chat video (/upscale, SeedVR2), or asks to save or adapt a ComfyUI workflow for Blockout. Not for building the scene or camera (that is the blockout skill), and not for general ComfyUI work.
 ---
 
 # Blockout render
@@ -32,6 +32,12 @@ workflow JSON and never talks to ComfyUI.
    `canvas secret run NAME -- <command>`. Never ask for a key in words, read the secrets file or echo one.
 8. If no ComfyUI tool is connected, say what to set up (references/running.md) and stop. Do not write your
    own client for the ComfyUI API.
+
+## Upscale
+
+A request that starts "Upscale the latest video in the chat" (the `/upscale` command), or any request to
+upscale a render, follows **references/upscale.md** instead of the flow below. That flow uses the built-in
+`upscale-seedvr2-7b` recipe (SeedVR 7B Sharp or SeedVR 7B) or `upscale-seedvr2-3b-core` (SeedVR 3B): the user picks on the confirm card. The rules above still apply.
 
 ## Flow
 
@@ -92,7 +98,7 @@ node <skill>/scripts/recipe.mjs slots <recipe.json>            # where video, im
 ```
 
 Use the recipe the user names, else their last one (`renders/settings.json`), else
-`seedance-2.5-reference`. Read the recipe's `.md` notes if it has them. How slots are found, how to save a
+`seedance-2.5-reference` (the `upscale-…` recipes are only for upscaling). Read the recipe's `.md` notes if it has them. How slots are found, how to save a
 new recipe and what to do when a graph does not fit: references/recipes.md.
 
 Write the prompt to `<render folder>/prompt.txt`: read the recipe's example prompt in full
