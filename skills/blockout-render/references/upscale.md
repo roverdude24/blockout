@@ -45,9 +45,28 @@ node <skill>/scripts/recipe.mjs fill <skill>/recipes/upscale-seedvr2-7b.json --o
 
 The 3B recipe takes `--set 66:57.resize_type.multiplier=2` for the size instead.
 
-Locally, check that the nodes exist before you offer 7B (`get_node SeedVR2VideoUpscaler` /
-`comfy nodes show SeedVR2VideoUpscaler`). If they are missing, offer the 3B core recipe, or tell the user the
-node pack to install (`ComfyUI-SeedVR2_VideoUpscaler`).
+### Running locally: check the nodes and the models first
+
+When the run may go to the user's own ComfyUI, check before the card (free, nothing runs):
+
+- **Nodes.** `get_node SeedVR2VideoUpscaler` / `comfy nodes show SeedVR2VideoUpscaler`. Missing: offer only
+  SeedVR 3B, and name the node pack the 7B models need (`ComfyUI-SeedVR2_VideoUpscaler`).
+  The 3B recipe needs the core SeedVR2 nodes (`SeedVR2Conditioning`), which come with ComfyUI 0.28 or later. Missing too:
+  tell the user to update ComfyUI, and run on Comfy Cloud if it is connected.
+- **SeedVR 3B model files.** Read the installed names from the loaders: `get_node UNETLoader` (`unet_name`) and
+  `get_node VAELoader` (`vae_name`), or `comfy nodes show` for each. Each missing file comes from Comfy's official
+  Hugging Face repo, `Comfy-Org/SeedVR2`:
+
+  | File | Folder in the ComfyUI workspace | Size |
+  | --- | --- | --- |
+  | `diffusion_models/seedvr2_3b_int8_convrot.safetensors` | `models/diffusion_models/` | 3.46 GB |
+  | `vae/seedvr2_ema_vae_fp16.safetensors` | `models/vae/` | 0.50 GB |
+
+- **SeedVR 7B.** The node pack fetches its own weights on the first run (`seedvr2_ema_7b_sharp_fp16` or
+  `seedvr2_ema_7b_fp16`, about 16.5 GB each, into `models/SEEDVR2/`). If the file is not already in that folder,
+  treat it as a download for the card too. The pack does the downloading, so there is no command for you to run.
+
+A download only happens after the user says yes on the card. Give its files, sizes and source there (step 3).
 
 ## 3. Confirm, then go
 
@@ -71,6 +90,32 @@ Upload the input to the place it will run (free). Then show one card and end you
                 { "value": "3b", "label": "SeedVR 3B", "note": "Fastest, a little gritty." }, "Not yet"],
     "other": "Change something" } ] }
 ```
+
+**Downloads.** When the choice the user makes would need model files that are not there (step 2), add this question
+after `go`. Its `when` names the answers that need it. Leave out `where` when that question was not asked:
+
+```json
+  { "id": "download", "q": "Download the SeedVR 3B models first?", "when": { "where": ["local"], "go": ["3b"] },
+    "rows": [["Files", "seedvr2_3b_int8_convrot, seedvr2_ema_vae_fp16"], ["Size", "3.96 GB"],
+             ["From", "Hugging Face, Comfy-Org/SeedVR2 (official)"], ["To", "<workspace>/models/…"]],
+    "options": [{ "value": "download", "label": "Download and upscale" }, "Not yet"] }
+```
+
+List only the files that are missing, and give the total size. For a 7B pick, the rows say the node pack downloads
+it (16.5 GB into `models/SEEDVR2/`). Only `download` is a yes to the download. Then download each file into the
+ComfyUI workspace that comfy-mcp's `server_info` or the `comfy` CLI reports (references/running.md). Use the official CLI when it is installed,
+otherwise `curl` from the same repo, resuming and writing to a `.part` file first:
+
+```bash
+hf download Comfy-Org/SeedVR2 diffusion_models/seedvr2_3b_int8_convrot.safetensors --local-dir <tmp>   # then move into models/diffusion_models/
+curl -L --fail -C - -o <workspace>/models/diffusion_models/seedvr2_3b_int8_convrot.safetensors.part \
+  https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_3b_int8_convrot.safetensors \
+  && mv <…>.part <workspace>/models/diffusion_models/seedvr2_3b_int8_convrot.safetensors
+```
+
+Run it in the background and show it as the first step of the progress card (`--steps "Models|Upload|Queue|Upscale|Download"`).
+Check that the size matches the table, then read the loader's names again (`get_node UNETLoader`, after a
+`refresh` if the tool has one) before you submit. Never download from anywhere else.
 
 The options carry no time estimates: the time goes on the progress card (step 4). When the `where` question is
 shown and you can't know the place for the rows yet, leave `Runs on` and `Cost` out. Put the user's last choices

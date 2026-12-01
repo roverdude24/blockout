@@ -18,4 +18,7 @@ faster model. Open weights: free locally. On Comfy Cloud it bills GPU time only.
   grittier than 7B (an over-sharpened floor and lettering).
 - The audio of the input is carried through. If the input has no audio (`render-raw.mp4`), mux it afterwards as
   for the 7B recipe.
+- **Model files** (local): from Hugging Face `Comfy-Org/SeedVR2`, `diffusion_models/seedvr2_3b_int8_convrot.safetensors`
+  (3.46 GB, into `models/diffusion_models/`) and `vae/seedvr2_ema_vae_fp16.safetensors` (0.50 GB, into `models/vae/`).
+  references/upscale.md step 2 checks for them and downloads them after the user says yes.
 - **Loader name** is a `REPLACE-…` placeholder. Fill it with the name the upload returns.
