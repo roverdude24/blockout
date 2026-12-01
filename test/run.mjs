@@ -853,9 +853,9 @@ test('render recipes: slots are found by node type, a fill never touches the rec
   assert.throws(() => findSlots({ nodes: [], links: [] }), /Export \(API\)/);
   assert.throws(() => fillRecipe({ a: { class_type: 'SaveVideo', inputs: { filename_prefix: 'x' } } }, { video: 'v.mp4' }), /no video slot/);
   assert.deepEqual(listRecipes(BUILTIN).map((x) => [x.name, x.images, !!x.notes]),
-    [['seedance-2.5-reference', 2, true], ['upscale-seedvr2-3b-core', 0, true], ['upscale-seedvr2-7b', 0, true]]);
+    [['seedance-2.5-reference', 2, true], ['upscale-seedvr2-7b', 0, true], ['upscale-seedvr2-core', 0, true]]);
   // the upscale recipes (/upscale): the video, the model and the save are found, and fill sets the model and size by hand
-  for (const name of ['upscale-seedvr2-7b', 'upscale-seedvr2-3b-core']) {
+  for (const name of ['upscale-seedvr2-7b', 'upscale-seedvr2-core']) {
     const up = findSlots(JSON.parse(fs.readFileSync(path.join(BUILTIN, `${name}.json`), 'utf8')));
     assert.ok(up.video && /REPLACE/.test(up.video.value) && up.save && up.model && !up.images.length && !up.audio && !up.warnings.length, name);
   }
@@ -863,8 +863,10 @@ test('render recipes: slots are found by node type, a fill never touches the rec
     { video: 'in.mp4', set: { 'dit.model': 'seedvr2_ema_7b_fp16.safetensors', 'upscale.resolution': 1080 } });
   assert.deepEqual([up.workflow.video.inputs.file, up.workflow.dit.inputs.model, up.workflow.upscale.inputs.resolution, up.warnings],
     ['in.mp4', 'seedvr2_ema_7b_fp16.safetensors', 1080, []]);
-  // the core 3B recipe keeps split latent on: off, a 20 s clip crashed ComfyUI
-  assert.equal(JSON.parse(fs.readFileSync(path.join(BUILTIN, 'upscale-seedvr2-3b-core.json'), 'utf8'))['66:105'].inputs.value, true);
+  // the core recipe keeps split latent on (off, a 20 s clip crashed ComfyUI) and takes any SeedVR2 model by --set
+  const core = JSON.parse(fs.readFileSync(path.join(BUILTIN, 'upscale-seedvr2-core.json'), 'utf8'));
+  assert.equal(core['66:105'].inputs.value, true);
+  assert.equal(fillRecipe(core, { video: 'in.mp4', set: { '66:52.unet_name': 'seedvr2_7b_sharp_int8_convrot.safetensors' } }).workflow['66:52'].inputs.unet_name, 'seedvr2_7b_sharp_int8_convrot.safetensors');
   // the recipe ships the full prompt it was made from, as the example every new prompt is adapted from
   const example = fs.readFileSync(listRecipes(BUILTIN)[0].example, 'utf8');
   assert.ok(example.length > 4500 && /^References: /.test(example) && /\n9\.63–10\.5s: /.test(example) && !/\[[A-Z][A-Z _-]+\]/.test(example));

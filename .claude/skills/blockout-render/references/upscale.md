@@ -25,15 +25,15 @@ every result is saved with what made it, and you never see a key.
 
 ## 2. Pick the recipe and size
 
-| Recipe | When |
-| --- | --- |
-| `upscale-seedvr2-7b` with `seedvr2_ema_7b_sharp_fp16.safetensors` | the default |
-| `upscale-seedvr2-7b` with `seedvr2_ema_7b_fp16.safetensors` | "plain 7B", "softer", "less sharp" |
-| `upscale-seedvr2-3b-core` | "fast", "3B", or a local ComfyUI without the SeedVR2 node pack |
+| Where | Recipe | Model |
+| --- | --- | --- |
+| Comfy Cloud | `upscale-seedvr2-7b` (SeedVR2 node pack, fp16) | `dit.model`: `seedvr2_ema_7b_sharp_fp16` (7B Sharp, the default) or `seedvr2_ema_7b_fp16` (7B) |
+| Comfy Cloud, SeedVR 3B | `upscale-seedvr2-core` | `66:52.unet_name`: `seedvr2_3b_int8_convrot` |
+| The user's ComfyUI | `upscale-seedvr2-core` (core nodes, every model from the official repo) | `66:52.unet_name`: `seedvr2_7b_sharp_int8_convrot`, `seedvr2_7b_int8_convrot` or `seedvr2_3b_int8_convrot` |
 
-Read the recipe's `.md` first. The size defaults to 2× the short edge (720 → 1440), at most 2160. A size in the
-request wins: "1080p" means 1080, "4k" means 2160. Remember the user's last choice in `renders/settings.json` as
-`"upscale": { "recipe", "model", "where" }`.
+Locally, use the node-pack recipe only when the user asks for it and has it installed. Read the recipe's `.md` first.
+The size defaults to 2× the short edge (720 → 1440), at most 2160. A size in the request wins: "1080p" means 1080,
+"4k" means 2160. Remember the user's last choice in `renders/settings.json` as `"upscale": { "recipe", "model", "where" }`.
 
 Fill a copy:
 
@@ -41,13 +41,29 @@ Fill a copy:
 node <skill>/scripts/recipe.mjs fill <skill>/recipes/upscale-seedvr2-7b.json --out <folder>/workflow.json \
   --video <uploaded name> --set dit.model=seedvr2_ema_7b_sharp_fp16.safetensors --set upscale.resolution=1440 \
   --prefix blockout/upscale/<scene>
+node <skill>/scripts/recipe.mjs fill <skill>/recipes/upscale-seedvr2-core.json --out <folder>/workflow.json \
+  --video <uploaded name> --set 66:52.unet_name=seedvr2_7b_sharp_int8_convrot.safetensors \
+  --set 66:57.resize_type.multiplier=2 --prefix blockout/upscale/<scene>
 ```
 
-The 3B recipe takes `--set 66:57.resize_type.multiplier=2` for the size instead.
+### Running locally: check the nodes and the models first
 
-Locally, check that the nodes exist before you offer 7B (`get_node SeedVR2VideoUpscaler` /
-`comfy nodes show SeedVR2VideoUpscaler`). If they are missing, offer the 3B core recipe, or tell the user the
-node pack to install (`ComfyUI-SeedVR2_VideoUpscaler`).
+Every model is offered locally. Check before the card (free, nothing runs):
+
+- **Nodes.** The core recipe needs the SeedVR2 nodes that come with ComfyUI 0.28 or later (`get_node SeedVR2Conditioning` /
+  `comfy nodes show SeedVR2Conditioning`). Missing: tell the user to update ComfyUI, and run on Comfy Cloud if it is connected.
+- **Model files.** Read the installed names from the loaders: `get_node UNETLoader` (`unet_name`) and `get_node VAELoader`
+  (`vae_name`), or `comfy nodes show` for each. Any file a model needs and the list lacks is a download. It comes from
+  Comfy's official Hugging Face repo, `Comfy-Org/SeedVR2`:
+
+  | File in the repo | Folder in the ComfyUI workspace | Size | For |
+  | --- | --- | --- | --- |
+  | `diffusion_models/seedvr2_7b_sharp_int8_convrot.safetensors` | `models/diffusion_models/` | 8.33 GB | SeedVR 7B Sharp |
+  | `diffusion_models/seedvr2_7b_int8_convrot.safetensors` | `models/diffusion_models/` | 8.33 GB | SeedVR 7B |
+  | `diffusion_models/seedvr2_3b_int8_convrot.safetensors` | `models/diffusion_models/` | 3.46 GB | SeedVR 3B |
+  | `vae/seedvr2_ema_vae_fp16.safetensors` | `models/vae/` | 0.50 GB | all three |
+
+A download only happens after the user says yes on the card. Give its files, sizes and source there (step 3).
 
 ## 3. Confirm, then go
 
@@ -72,12 +88,38 @@ Upload the input to the place it will run (free). Then show one card and end you
     "other": "Change something" } ] }
 ```
 
+**Downloads.** For each model option that needs files that are not there (step 2), add a download question after
+`go`. Its `when` is that option, and `where: ["local"]` when the `where` question is asked. The 7B Sharp one, with the
+VAE missing too:
+
+```json
+  { "id": "download_7b_sharp", "q": "Download SeedVR 7B Sharp first?", "when": { "where": ["local"], "go": ["7b-sharp"] },
+    "rows": [["Files", "seedvr2_7b_sharp_int8_convrot, seedvr2_ema_vae_fp16"], ["Size", "8.83 GB"],
+             ["From", "Hugging Face, Comfy-Org/SeedVR2 (official)"], ["To", "<workspace>/models/…"]],
+    "options": [{ "value": "download", "label": "Download and upscale" }, "Not yet"] }
+```
+
+List only the files that are missing, and give the total size. A model that is already there gets no download
+question. Only `download` is a yes to the download. Then download each file into the
+ComfyUI workspace that comfy-mcp's `server_info` or the `comfy` CLI reports (references/running.md). Use the official CLI when it is installed,
+otherwise `curl` from the same repo, resuming and writing to a `.part` file first:
+
+```bash
+hf download Comfy-Org/SeedVR2 diffusion_models/seedvr2_7b_sharp_int8_convrot.safetensors --local-dir <tmp>   # then move into models/diffusion_models/
+curl -L --fail -C - -o <workspace>/models/diffusion_models/seedvr2_7b_sharp_int8_convrot.safetensors.part \
+  https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_7b_sharp_int8_convrot.safetensors \
+  && mv <…>.part <workspace>/models/diffusion_models/seedvr2_7b_sharp_int8_convrot.safetensors
+```
+
+Run it in the background and show it as the first step of the progress card (`--steps "Models|Upload|Queue|Upscale|Download"`).
+Check that the size matches the table, then read the loader's names again (`get_node UNETLoader`, after a
+`refresh` if the tool has one) before you submit. Never download from anywhere else.
+
 The options carry no time estimates: the time goes on the progress card (step 4). When the `where` question is
 shown and you can't know the place for the rows yet, leave `Runs on` and `Cost` out. Put the user's last choices
 (`renders/settings.json`) first, otherwise Comfy Cloud and SeedVR 7B Sharp. When the request names a model, show only
-that option and "Not yet". Locally, without the SeedVR2 node pack, show only SeedVR 3B. Only `7b-sharp`, `7b` or `3b`
-is a go. Each maps to a recipe: `upscale-seedvr2-7b` with `seedvr2_ema_7b_sharp_fp16`, the same recipe with
-`seedvr2_ema_7b_fp16`, and `upscale-seedvr2-3b-core`. Partner nodes are not involved, so `estimate_credits` has
+that option and "Not yet". Every model shows, on the cloud and locally. Only `7b-sharp`, `7b` or `3b` is a go, and it
+maps to a recipe and model by the table in step 2. Partner nodes are not involved, so `estimate_credits` has
 nothing to price. Cloud GPU time still costs credits, so the card says so.
 
 ## 4. Run, then put the audio back
@@ -85,7 +127,7 @@ nothing to price. Cloud GPU time still costs credits, so the card says so.
 Run it as in SKILL.md step 5 (references/running.md), with a progress card
 (`--steps "Upload|Queue|Upscale|Download"`). Pass `--eta` in seconds. Take it from the last `upscale.json` with the
 same recipe, model and where (`seconds`, scaled by the video length). With none, use what was measured on Comfy Cloud
-for a 20 s 720p video at 1440p: about 16 min for either 7B model (about 48 s per second of video) and about 11 min for 3B (about 33 s per second of video). Leave `--eta` out for a local run
+for a 20 s 720p video at 1440p: about 16 min for either 7B model on the node pack (about 48 s per second of video) and about 11 min for 3B (about 33 s per second of video). The core-node 7B is untimed: start from the node pack's figure. Leave `--eta` out for a local run
 with no earlier `upscale.json`. Save the download as `<folder>/upscaled-raw.mp4`.
 
 The output frame count can be off by a few frames from the input (481 or 476 frames for a 480-frame source).
