@@ -7,7 +7,8 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { buildGeometry } from './geometry.js';
-import { isCut, sampleCamera, sampleObject, remapTime, fovToLens, lensToFov, keyPositionHandles } from '/core/curves.js';
+import { isCut, sampleCamera, sampleObject, remapTime, fovToLens, lensToFov, keyPositionHandles, resolveKeyTarget } from '/core/curves.js';
+import { objectHeight } from '/core/doc.js';
 import { store } from './store.js';
 import { h, button, toast } from './ui/kit.js';
 
@@ -71,7 +72,7 @@ export class Viewport {
       if (c.view) this._applyView();
       if (c.selection) this._applySelection();
       if (c.gizmo) {
-        if (this.gizmo.object === this.handleProxy) this.gizmo.setMode('translate');
+        if (this.gizmo.object === this.handleProxy || this.gizmo.object === this.aimProxy) this.gizmo.setMode('translate');
         else this.gizmo.setMode(this.gizmo.object === this.keyProxy ? keyMode() : store.state.gizmo);
       }
       if (c.key) {
@@ -230,13 +231,49 @@ export class Viewport {
       }
       if (!e.value) this._commitTransform();
     });
-    // A camera key or curve handle being dragged or turned: redraw the path and live preview before committing.
+    // A camera key, curve handle, or aim target being dragged or turned: redraw path and live preview before committing.
     this.gizmo.addEventListener('objectChange', () => {
       const tl = store.doc?.timeline;
       if (!tl) return;
       if (this.gizmo.object === this.keyProxy && this.keyProxy.userData.id) {
-        const id = this.keyProxy.userData.id, pose = this._keyPoseFromProxy();
-        this._previewTimeline = { ...tl, keys: tl.keys.map((k) => (k.id === id ? { ...k, ...pose } : k)) };
+        const id = this.keyProxy.userData.id;
+        const orig = tl.keys.find((k) => k.id === id);
+        let patch = this._keyPoseFromProxy();
+        if (orig?.aimObject) {
+          const obj = store.object(orig.aimObject);
+          if (obj) {
+            const objPos = sampleObject(obj, tl, orig.t).position;
+            if (keyMode() === 'translate') {
+              const tgt = resolveKeyTarget(orig, tl, orig.t, store.doc.objects).map(r3);
+              this.keyProxy.up.set(0, 1, 0);
+              this.keyProxy.lookAt(...tgt);
+              if (orig.roll) this.keyProxy.rotateZ(orig.roll * DEG);
+              patch = { position: this.keyProxy.position.toArray().map(r3), target: tgt };
+            } else {
+              const off = [r3(patch.target[0] - objPos[0]), r3(patch.target[1] - objPos[1]), r3(patch.target[2] - objPos[2])];
+              patch = { ...patch, aimOffset: off };
+            }
+          }
+        }
+        this._keyDragPatch = patch;
+        this._previewTimeline = { ...tl, keys: tl.keys.map((k) => (k.id === id ? { ...k, ...patch } : k)) };
+        this._previewTick++;
+        this._rebuildPath(this._previewTimeline);
+        this._rebuildCurveHandles(this._previewTimeline);
+        return;
+      }
+      if (this.gizmo.object === this.aimProxy && this.aimProxy.userData.id) {
+        const id = this.aimProxy.userData.id;
+        const k = tl.keys.find((x) => x.id === id);
+        const obj = k?.aimObject && store.object(k.aimObject);
+        if (!k || !obj) return;
+        const objPos = sampleObject(obj, tl, k.t).position;
+        const p = this.aimProxy.position;
+        const target = [r3(p.x), r3(p.y), r3(p.z)];
+        const aimOffset = [r3(p.x - objPos[0]), r3(p.y - objPos[1]), r3(p.z - objPos[2])];
+        const patch = { aimOffset, target };
+        this._aimDragPatch = patch;
+        this._previewTimeline = { ...tl, keys: tl.keys.map((x) => (x.id === id ? { ...x, ...patch } : x)) };
         this._previewTick++;
         this._rebuildPath(this._previewTimeline);
         this._rebuildCurveHandles(this._previewTimeline);
@@ -294,14 +331,22 @@ export class Viewport {
     this.handleOutDot = new THREE.Mesh(hGeo, new THREE.MeshBasicMaterial({ color: HANDLE_COLOR, depthTest: false }));
     this.handleInDot.renderOrder = this.handleOutDot.renderOrder = 11;
     this.handleInDot.visible = this.handleOutDot.visible = this.handleLines.visible = false;
-    this.helpers.add(this.rig, this.aimLine, this.targetDot, this.path, this.targetPath, this.keyDots, this.handleLines, this.handleInDot, this.handleOutDot);
+    // 3D Aim Target handle for a selected camera key that tracks an object (free view)
+    this.keyAimLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.85, depthTest: false }));
+    this.keyAimLine.renderOrder = 10;
+    this.keyAimDot = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 10), new THREE.MeshBasicMaterial({ color: 0x10b981, depthTest: false }));
+    this.keyAimDot.renderOrder = 12;
+    this.keyAimLine.visible = this.keyAimDot.visible = false;
+    this.helpers.add(this.rig, this.aimLine, this.targetDot, this.path, this.targetPath, this.keyDots, this.handleLines, this.handleInDot, this.handleOutDot, this.keyAimLine, this.keyAimDot);
     // The gizmo grabs this stand-in when a camera key is selected (and no object is). It is posed like the
     // camera at that key (a camera, so lookAt faces -Z and roll is a turn about its view axis): Move drags
     // the key's position (the aim point stays put), Rotate turns its aim and roll (the aim distance stays).
     this.keyProxy = new THREE.PerspectiveCamera(); this.keyProxy.name = 'key-proxy';
     // And this stand-in when one of the selected key's 3D curve tangent handles ('in' | 'out') is active.
     this.handleProxy = new THREE.Object3D(); this.handleProxy.name = 'handle-proxy';
-    this.scene.add(this.keyProxy, this.handleProxy);
+    // And this stand-in when dragging the selected key's 3D Aim Target offset ('aim').
+    this.aimProxy = new THREE.Object3D(); this.aimProxy.name = 'aim-proxy';
+    this.scene.add(this.keyProxy, this.handleProxy, this.aimProxy);
   }
 
   // ---------- live Shot camera picture-in-picture viewer (Free view) ----------
@@ -466,12 +511,14 @@ export class Viewport {
 
   _poseKeyProxy(k) {
     const p = this.keyProxy;
+    const tl = store.doc?.timeline;
+    const tgt = tl ? resolveKeyTarget(k, tl, k.t, store.doc?.objects) : k.target;
     p.position.fromArray(k.position);
     p.up.set(0, 1, 0);
-    p.lookAt(...k.target);
+    p.lookAt(...tgt);
     if (k.roll) p.rotateZ(k.roll * DEG);
     p.userData.id = k.id;
-    p.userData.dist = Math.max(0.01, p.position.distanceTo(new THREE.Vector3(...k.target)));
+    p.userData.dist = Math.max(0.01, p.position.distanceTo(new THREE.Vector3(...tgt)));
   }
 
   /** The key's position, aim point and roll as the key handle now has them. */
@@ -502,7 +549,7 @@ export class Viewport {
     const N = Math.max(2, Math.ceil(tl.duration * 30));
     let best = null, bestD = 7; // px
     for (let i = 0; i <= N; i++) {
-      const t = (i / N) * tl.duration, s = sampleCamera(tl, t);
+      const t = (i / N) * tl.duration, s = sampleCamera(tl, t, store.doc?.objects);
       if (!s) break;
       v.fromArray(s.position).project(this.freeCam);
       if (v.z < -1 || v.z > 1) continue;
@@ -522,7 +569,7 @@ export class Viewport {
       store.set(patch);
       return;
     }
-    const s = sampleCamera(tl, t);
+    const s = sampleCamera(tl, t, store.doc?.objects);
     if (!s) return;
     const [r] = await store.op({ op: 'key.add', t: +t.toFixed(3), position: s.position.map(r3), target: s.target.map(r3), fov: s.fov, roll: s.roll || 0 }, 'key camera');
     store.set({ key: r.id, selection: null, activeHandle: null });
@@ -543,12 +590,12 @@ export class Viewport {
     return best;
   }
 
-  /** Which 3D curve tangent handle ('in' | 'out') on the selected key is under the pointer, or null. */
+  /** Which 3D curve tangent handle ('in' | 'out') or aim target ('aim') on the selected key is under the pointer. */
   _handleAtScreen(e) {
     if (store.state.view !== 'free' || !store.state.key || store.state.selection) return null;
     const rect = this.canvas.getBoundingClientRect(), v = new THREE.Vector3();
     let best = null, bestD = 16; // px
-    for (const [side, dot] of [['in', this.handleInDot], ['out', this.handleOutDot]]) {
+    for (const [side, dot] of [['aim', this.keyAimDot], ['in', this.handleInDot], ['out', this.handleOutDot]]) {
       if (!dot.visible) continue;
       v.copy(dot.position).project(this.freeCam);
       if (v.z < -1 || v.z > 1) continue;
@@ -558,15 +605,31 @@ export class Viewport {
     return best;
   }
 
-  /** Draw the selected camera key's 3D Bezier curve handles (in/out) in free view. */
+  /** Draw the selected camera key's 3D Bezier curve handles (in/out) and tracked Aim target handle in free view. */
   _rebuildCurveHandles(tl = this._previewTimeline || store.doc?.timeline) {
     const id = store.state.key;
     const show = !!tl && !!id && !store.state.selection && store.state.view === 'free';
     if (!show) {
       this.handleInDot.visible = this.handleOutDot.visible = this.handleLines.visible = false;
+      this.keyAimLine.visible = this.keyAimDot.visible = false;
       return;
     }
     const k = tl.keys.find((x) => x.id === id);
+    const active = store.state.activeHandle;
+    // 3D Aim Target handle when this key tracks an object
+    if (k?.aimObject && store.object(k.aimObject)) {
+      const tgt = resolveKeyTarget(k, tl, k.t, store.doc?.objects);
+      const kp = new THREE.Vector3(...k.position), tp = new THREE.Vector3(...tgt);
+      this.keyAimDot.position.copy(tp);
+      this.keyAimDot.visible = true;
+      this.keyAimDot.material.color.setHex(active === 'aim' ? 0xff5a1f : 0x10b981);
+      this.keyAimLine.geometry.setFromPoints([kp, tp]);
+      this.keyAimLine.material.color.setHex(active === 'aim' ? 0xff5a1f : 0x10b981);
+      this.keyAimLine.visible = true;
+    } else {
+      this.keyAimLine.visible = this.keyAimDot.visible = false;
+    }
+
     const h = k && keyPositionHandles(tl, id);
     if (!k || !h || (!h.hasIn && !h.hasOut)) {
       this.handleInDot.visible = this.handleOutDot.visible = this.handleLines.visible = false;
@@ -574,7 +637,6 @@ export class Viewport {
     }
     const kp = new THREE.Vector3(...k.position);
     const pts = [];
-    const active = store.state.activeHandle;
     const baseCol = h.broken ? 0xf59e0b : 0x0ea5e9;
     this.handleLines.material.color.setHex(baseCol);
     if (h.hasIn && h.in) {
@@ -597,7 +659,7 @@ export class Viewport {
   }
 
   _updateHandleScales() {
-    for (const dot of [this.handleInDot, this.handleOutDot]) {
+    for (const dot of [this.handleInDot, this.handleOutDot, this.keyAimDot]) {
       if (!dot.visible) continue;
       const dist = this.freeCam.position.distanceTo(dot.position);
       const s = Math.max(0.65, Math.min(3.0, dist * 0.14));
@@ -605,10 +667,24 @@ export class Viewport {
     }
   }
 
-  /** Put the gizmo on the selected camera key (or its active 3D curve handle) in free view, or take it off. */
+  /** Put the gizmo on the selected camera key (or its active 3D curve / aim handle) in free view, or take it off. */
   _applyKeyGizmo() {
     const k = store.state.key && store.doc?.timeline?.keys.find((x) => x.id === store.state.key);
     const on = k && !store.state.selection && store.state.view === 'free';
+    if (on && store.state.activeHandle === 'aim') {
+      if (k.aimObject && store.object(k.aimObject)) {
+        if (this.dragging && this.gizmo.object === this.aimProxy) return;
+        const tgt = resolveKeyTarget(k, store.doc.timeline, k.t, store.doc.objects);
+        this.aimProxy.position.fromArray(tgt);
+        this.aimProxy.userData.id = k.id;
+        if (this.gizmo.object !== this.aimProxy) this.gizmo.attach(this.aimProxy);
+        this.gizmo.setMode('translate');
+        this.keyProxy.userData.id = null;
+        this.handleProxy.userData.id = null;
+        return;
+      }
+      store.set({ activeHandle: null });
+    }
     if (on && store.state.activeHandle) {
       const side = store.state.activeHandle;
       const h = keyPositionHandles(store.doc.timeline, k.id);
@@ -621,6 +697,7 @@ export class Viewport {
         if (this.gizmo.object !== this.handleProxy) this.gizmo.attach(this.handleProxy);
         this.gizmo.setMode('translate');
         this.keyProxy.userData.id = null;
+        this.aimProxy.userData.id = null;
         return;
       }
       store.set({ activeHandle: null });
@@ -632,12 +709,14 @@ export class Viewport {
       this.gizmo.setMode(keyMode());
       this.handleProxy.userData.id = null;
       this.handleProxy.userData.side = null;
-    } else if (this.gizmo.object === this.keyProxy || this.gizmo.object === this.handleProxy) {
+      this.aimProxy.userData.id = null;
+    } else if (this.gizmo.object === this.keyProxy || this.gizmo.object === this.handleProxy || this.gizmo.object === this.aimProxy) {
       this.gizmo.detach();
       this.gizmo.setMode(store.state.gizmo);
       this.keyProxy.userData.id = null;
       this.handleProxy.userData.id = null;
       this.handleProxy.userData.side = null;
+      this.aimProxy.userData.id = null;
     }
   }
 
@@ -682,6 +761,18 @@ export class Viewport {
     this._on('dblclick', (e) => {
       const hs = this._handleAtScreen(e);
       if (hs && store.state.key) {
+        if (hs === 'aim') {
+          const k = store.keyById(store.state.key);
+          const obj = k?.aimObject && store.object(k.aimObject);
+          if (obj) {
+            const h = objectHeight(obj);
+            const off = [0, r3(h * (obj.type === 'person' ? 0.72 : 0.5)), 0];
+            const pos = sampleObject(obj, store.doc.timeline, k.t).position;
+            const tgt = [r3(pos[0] + off[0]), r3(pos[1] + off[1]), r3(pos[2] + off[2])];
+            store.op({ op: 'key.update', id: store.state.key, aimOffset: off, target: tgt }, 'reset aim offset').catch(() => {});
+          }
+          return;
+        }
         const patch = hs === 'in' ? { handleIn: null } : { handleOut: null };
         store.op({ op: 'key.update', id: store.state.key, ...patch }, 'reset curve handle').catch(() => {});
         return;
@@ -1092,7 +1183,7 @@ export class Viewport {
       if (store.state.activeHandle) store.set({ activeHandle: null });
       this.gizmo.attach(m.mesh);
       this.gizmo.setMode(store.state.gizmo);
-    } else if (this.gizmo.object !== this.keyProxy && this.gizmo.object !== this.handleProxy) this.gizmo.detach();
+    } else if (this.gizmo.object !== this.keyProxy && this.gizmo.object !== this.handleProxy && this.gizmo.object !== this.aimProxy) this.gizmo.detach();
     this._rebuildObjPath();
     this._rebuildCurveHandles();
     this._applyKeyGizmo();
@@ -1101,6 +1192,13 @@ export class Viewport {
   _commitTransform() {
     const mesh = this.gizmo.object;
     if (!mesh) return;
+    if (mesh === this.aimProxy) {
+      const id = mesh.userData.id, patch = this._aimDragPatch;
+      this._previewTimeline = null;
+      this._aimDragPatch = null;
+      if (id && patch) store.op({ op: 'key.update', id, ...patch }, 'adjust camera aim offset').catch(() => {});
+      return;
+    }
     if (mesh === this.handleProxy) {
       const id = mesh.userData.id, patch = this._handleDragPatch;
       this._previewTimeline = null;
@@ -1110,8 +1208,9 @@ export class Viewport {
       return;
     }
     if (mesh === this.keyProxy) {
-      const id = mesh.userData.id, pose = this._keyPoseFromProxy();
+      const id = mesh.userData.id, pose = this._keyDragPatch || this._keyPoseFromProxy();
       this._previewTimeline = null;
+      this._keyDragPatch = null;
       if (id) store.op({ op: 'key.update', id, ...pose }, `${keyMode() === 'rotate' ? 'turn' : 'move'} key ${id}`).catch(() => {});
       return;
     }
@@ -1134,7 +1233,7 @@ export class Viewport {
     const pts = [], tps = [];
     let prev = null;
     for (let i = 0; i <= N; i++) {
-      const s = sampleCamera(tl, (i / N) * tl.duration);
+      const s = sampleCamera(tl, (i / N) * tl.duration, store.doc?.objects);
       if (!s) break;
       // During a hold the camera stands still and then cuts: draw no line across the jump (also when
       // the two keys of a cut are closer together than one sample).
@@ -1159,7 +1258,7 @@ export class Viewport {
   // ---------- camera ----------
   /** Put a camera at the timeline pose for time t. */
   poseCamera(cam, t, orbit, timeline = store.doc.timeline) {
-    const s = sampleCamera(timeline, t);
+    const s = sampleCamera(timeline, t, store.doc?.objects);
     if (!s) return null;
     cam.position.fromArray(s.position);
     cam.up.set(0, 1, 0);
@@ -1230,8 +1329,17 @@ export class Viewport {
       }
     }
     const p = this.getPose();
+    const existing = tl.keys.find((k) => Math.abs(k.t - targetT) < 1e-3);
+    const extra = {};
+    if (existing?.aimObject) {
+      const obj = store.object(existing.aimObject);
+      if (obj) {
+        const objPos = sampleObject(obj, tl, targetT).position;
+        extra.aimOffset = [r3(p.target[0] - objPos[0]), r3(p.target[1] - objPos[1]), r3(p.target[2] - objPos[2])];
+      }
+    }
     try {
-      const [r] = await store.op({ op: 'key.add', t: +targetT.toFixed(3), position: p.position, target: p.target, fov: p.fov, roll: p.roll }, 'auto-key camera');
+      const [r] = await store.op({ op: 'key.add', t: +targetT.toFixed(3), position: p.position, target: p.target, fov: p.fov, roll: p.roll, ...extra }, 'auto-key camera');
       store.set({ key: r.id, time: targetT, camDirty: false });
       store.emit('autokey', { id: r.id, t: targetT, replaced: !!r.replaced });
       return r;
@@ -1443,7 +1551,7 @@ export class Viewport {
       new THREE.Vector3(-hw * 0.35, hh * 1.08, -d), new THREE.Vector3(0, hh * 1.4, -d),
       new THREE.Vector3(0, hh * 1.4, -d), new THREE.Vector3(hw * 0.35, hh * 1.08, -d)];
     this.rigLines.geometry.setFromPoints(seg);
-    const s = sampleCamera(timeline, store.state.time);
+    const s = sampleCamera(timeline, store.state.time, store.doc?.objects);
     this.targetDot.position.fromArray(s.target);
     this.aimLine.geometry.setFromPoints([cam.position, this.targetDot.position]);
   }

@@ -1,12 +1,12 @@
 // Camera timeline: transport, keyframe track, selected-key controls and the easing / speed curve editor.
 
 import { h, button, segmented, number, select, icon, toast, affix, panel, toggle as onOff } from './ui/kit.js';
-import { EASES, bezier, bezierSpeed, resolveEase, easeName, splitEase, removeEasePoint, sampleCamera, fovToLens, lensToFov, isCut, shudder, SHUDDER_DEFAULT, keyPositionHandles } from '/core/curves.js';
+import { EASES, bezier, bezierSpeed, resolveEase, easeName, splitEase, removeEasePoint, sampleCamera, sampleObject, fovToLens, lensToFov, isCut, shudder, SHUDDER_DEFAULT, keyPositionHandles } from '/core/curves.js';
 import { store } from './store.js';
 import { mountAudioTrack } from './audiotrack.js';
 import { mountShots } from './shots.js';
 import { mountMoves } from './moves.js';
-import { shotList } from '/core/doc.js';
+import { shotList, objectHeight } from '/core/doc.js';
 import { RENDER_REQUEST } from './prompt.js';
 import { panelSize, setPanelSize, resizeHandle } from './panels.js';
 
@@ -159,7 +159,37 @@ export function mountTimeline(root, { viewport, exporter }) {
     },
   });
   resetCurveBtn.classList.add('tl-curve-reset');
-  const keyGroup = h('div.tl-key', {}, h('span.tl-diamond'), keyTime, easeBtn, pathSel, keyGizmoSeg, handleBreakBtn, resetCurveBtn, editMoveBtn, toViewBtn, delKeyBtn);
+  // aim: lock this camera key's aim onto any scene object (tracks animated motion + adjustable 3D aim offset)
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  const aimSel = select({
+    options: [{ value: '', label: 'Aim: Free' }],
+    value: '',
+    title: 'Lock this keyframe to aim at a scene object (tracks motion across keyframes)',
+    onChange: (v) => {
+      const k = store.state.key && store.keyById(store.state.key);
+      if (!k) return;
+      if (!v) {
+        if (store.state.activeHandle === 'aim') store.set({ activeHandle: null });
+        updateKey({ aimObject: null, aimOffset: null });
+        return;
+      }
+      const obj = store.object(v);
+      if (!obj) return;
+      const h = objectHeight(obj);
+      const off = [0, r3(h * (obj.type === 'person' ? 0.72 : 0.5)), 0];
+      const pos = sampleObject(obj, store.doc.timeline, k.t).position;
+      const target = [r3(pos[0] + off[0]), r3(pos[1] + off[1]), r3(pos[2] + off[2])];
+      updateKey({ aimObject: v, aimOffset: off, target });
+    },
+  });
+  aimSel.classList.add('tl-aim');
+  const aimEditBtn = button({
+    icon: 'target', kind: 'ghost',
+    title: 'Drag 3D Aim Target offset in Free view (double-click target sphere to reset)',
+    onClick: () => store.set({ activeHandle: store.state.activeHandle === 'aim' ? null : 'aim', selection: null }),
+  });
+  aimEditBtn.classList.add('tl-aim-edit');
+  const keyGroup = h('div.tl-key', {}, h('span.tl-diamond'), keyTime, easeBtn, pathSel, aimSel, aimEditBtn, keyGizmoSeg, handleBreakBtn, resetCurveBtn, editMoveBtn, toViewBtn, delKeyBtn);
 
   // output: shot settings chip + export
   const shotDur = h('span'), shotFps = h('span');
@@ -814,7 +844,16 @@ export function mountTimeline(root, { viewport, exporter }) {
       }
     }
     const p = viewport.getPose();
-    const [r] = await store.op({ op: 'key.add', t: +targetT.toFixed(3), position: p.position, target: p.target, fov: p.fov, roll: p.roll }, 'key camera');
+    const existing = keys().find((k) => Math.abs(k.t - targetT) < 1e-3);
+    const extra = {};
+    if (existing?.aimObject) {
+      const obj = store.object(existing.aimObject);
+      if (obj) {
+        const pos = sampleObject(obj, store.doc.timeline, targetT).position;
+        extra.aimOffset = [r3(p.target[0] - pos[0]), r3(p.target[1] - pos[1]), r3(p.target[2] - pos[2])];
+      }
+    }
+    const [r] = await store.op({ op: 'key.add', t: +targetT.toFixed(3), position: p.position, target: p.target, fov: p.fov, roll: p.roll, ...extra }, 'key camera');
     store.set({ key: r.id, time: targetT, camDirty: false });
     toast(r.replaced ? `Updated key at ${targetT.toFixed(2)}s` : `Keyed camera at ${targetT.toFixed(2)}s`);
   }
@@ -1160,7 +1199,18 @@ export function mountTimeline(root, { viewport, exporter }) {
     const k = store.state.key && store.keyById(store.state.key);
     keyGroup.style.display = k ? '' : 'none';
     const multi = selKeys.size > 1;
-    easeBtn.style.display = toViewBtn.style.display = keyGizmoSeg.style.display = multi ? 'none' : ''; // .cc-btn sets display, so hidden alone would not hide it
+    easeBtn.style.display = toViewBtn.style.display = keyGizmoSeg.style.display = aimSel.style.display = multi ? 'none' : ''; // .cc-btn sets display, so hidden alone would not hide it
+    if (!multi && k) {
+      const objs = [...(store.doc.objects || [])].sort((a, b) => (a.type === 'person' ? 0 : 1) - (b.type === 'person' ? 0 : 1) || a.id.localeCompare(b.id));
+      const opts = [['', 'Aim: Free'], ...objs.map((o) => [o.id, `Aim: ${o.name || o.id}`])];
+      changed(aimSel, opts, () => {
+        aimSel.replaceChildren(...opts.map(([v, label]) => h('option', { value: v }, label)));
+      });
+      if (document.activeElement !== aimSel) aimSel.value = k.aimObject || '';
+      aimSel.classList.toggle('is-locked', !!k.aimObject);
+    }
+    aimEditBtn.style.display = !multi && k?.aimObject && store.state.view === 'free' ? '' : 'none';
+    aimEditBtn.setActive(store.state.activeHandle === 'aim');
     const kh = k && !multi ? keyPositionHandles(tl, k.id) : null;
     handleBreakBtn.style.display = kh && kh.hasIn && kh.hasOut ? '' : 'none';
     resetCurveBtn.style.display = kh && (kh.customIn || kh.customOut) ? '' : 'none';
@@ -1205,12 +1255,12 @@ export function mountTimeline(root, { viewport, exporter }) {
     }
     const shotView = store.state.view === 'shot';
     // the live camera wins while it is being changed by hand (Ctrl/Cmd + scroll, or a hand-framed shot)
-    const lensFov = shotView ? (store.state.camDirty ? viewport.shotCam.fov : k ? k.fov : (sampleCamera(store.doc.timeline, store.state.time)?.fov ?? viewport.freeCam.fov)) : viewport.freeCam.fov;
+    const lensFov = shotView ? (store.state.camDirty ? viewport.shotCam.fov : k ? k.fov : (sampleCamera(store.doc.timeline, store.state.time, store.doc.objects)?.fov ?? viewport.freeCam.fov)) : viewport.freeCam.fov;
     lensNum.set(Math.round(fovToLens(lensFov)));
     const lensOff = shotView && !k && !store.state.autoKey;
     lensField.classList.toggle('is-disabled', lensOff);
     lensNum.disabled = lensOff;
-    const roll = shotView ? (store.state.camDirty ? viewport.shotRoll : k ? k.roll : (sampleCamera(store.doc.timeline, store.state.time)?.roll ?? 0)) : viewport.freeRoll;
+    const roll = shotView ? (store.state.camDirty ? viewport.shotRoll : k ? k.roll : (sampleCamera(store.doc.timeline, store.state.time, store.doc.objects)?.roll ?? 0)) : viewport.freeRoll;
     rollNum.set(Math.round(roll || 0));
     rollField.classList.toggle('is-disabled', lensOff && !store.state.camDirty);
     rollNum.disabled = lensOff && !store.state.camDirty;

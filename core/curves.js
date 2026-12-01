@@ -261,15 +261,34 @@ export function remapTime(timeline, t) {
   return bezier(speed, clamp(t / dur, 0, 1)) * dur;
 }
 
+/** Resolve a camera key's world aim target at time t (tracking k.aimObject + k.aimOffset when set). */
+export function resolveKeyTarget(k, timeline, t, objects) {
+  if (k?.aimObject && objects?.length) {
+    const obj = objects.find((o) => o.id === k.aimObject);
+    if (obj) {
+      const pos = sampleObject(obj, timeline, t).position;
+      const off = k.aimOffset || [0, 0, 0];
+      return [pos[0] + off[0], pos[1] + off[1], pos[2] + off[2]];
+    }
+  }
+  return [...k.target];
+}
+
 /**
  * Sample the shot camera at time t.
  * Returns { position, target, fov, roll, segment, local } or null when there are no keys.
+ * Pass `objects` (doc.objects) so keys with `aimObject` track moving objects continuously.
  */
-export function sampleCamera(timeline, t) {
+export function sampleCamera(timeline, t, objects = null) {
   const keys = [...(timeline.keys || [])].sort((a, b) => a.t - b.t);
   if (!keys.length) return null;
   const tt = remapTime(timeline, t);
-  const pose = (k) => ({ position: [...k.position], target: [...k.target], fov: k.fov ?? 40, roll: k.roll ?? 0 });
+  const pose = (k) => ({
+    position: [...k.position],
+    target: resolveKeyTarget(k, timeline, t, objects),
+    fov: k.fov ?? 40,
+    roll: k.roll ?? 0,
+  });
   if (keys.length === 1 || tt <= keys[0].t) return { ...pose(keys[0]), segment: 0, local: 0 };
   const last = keys[keys.length - 1];
   if (tt >= last.t) return { ...pose(last), segment: keys.length - 1, local: 0 };
@@ -285,8 +304,27 @@ export function sampleCamera(timeline, t) {
   const prev = i > 0 && !isCut(keys[i - 1]) ? keys[i - 1] : null;
   const next = !isCut(b) ? keys[i + 2] : null;
   const out = { fov: lerp(a.fov ?? 40, b.fov ?? 40, s), roll: lerp(a.roll ?? 0, b.roll ?? 0, s), segment: i, local: s };
+
+  const trackedTarget = () => {
+    if (!objects?.length || !(a.aimObject || b.aimObject)) return null;
+    if (isCut(a)) return resolveKeyTarget(a, timeline, t, objects);
+    if (a.aimObject && a.aimObject === b.aimObject) {
+      const obj = objects.find((o) => o.id === a.aimObject);
+      if (obj) {
+        const pos = sampleObject(obj, timeline, t).position;
+        const off = lerp3(a.aimOffset || [0, 0, 0], b.aimOffset || [0, 0, 0], s);
+        return add3(pos, off);
+      }
+    }
+    return lerp3(resolveKeyTarget(a, timeline, t, objects), resolveKeyTarget(b, timeline, t, objects), s);
+  };
+  const aimTgt = trackedTarget();
+
   // A key's path says how the camera travels to the next key (a move); without one it is the smooth spline.
-  if (a.path && !isCut(a)) return { ...travel(a, b, s), ...out, ...(a.path.type === 'dollyZoom' ? { fov: dollyZoomFov(a, b, s) } : {}) };
+  if (a.path && !isCut(a)) {
+    const tr = travel(a, b, s);
+    return { ...tr, ...(aimTgt ? { target: aimTgt } : {}), ...out, ...(a.path.type === 'dollyZoom' ? { fov: dollyZoomFov(a, b, s) } : {}) };
+  }
   const pick = (field) => {
     if (!smooth) return lerp3(a[field], b[field], s);
     if (field === 'position' && !isCut(a) && (a.handleOut || b.handleIn)) {
@@ -299,7 +337,7 @@ export function sampleCamera(timeline, t) {
     const p3 = next?.[field] ?? extrap(b[field], a[field]);
     return catmull(p0, a[field], b[field], p3, s);
   };
-  return { position: pick('position'), target: pick('target'), ...out };
+  return { position: pick('position'), target: aimTgt ?? pick('target'), ...out };
 }
 
 // ----- shudder: exact jerks back and forth along a segment, on top of its ease -----

@@ -288,6 +288,15 @@ function normKey(k, prev = {}) {
   if (k.handleIn !== undefined) { if (k.handleIn == null) delete out.handleIn; else out.handleIn = vec3(k.handleIn, 'handleIn').map(round); }
   if (k.handleOut !== undefined) { if (k.handleOut == null) delete out.handleOut; else out.handleOut = vec3(k.handleOut, 'handleOut').map(round); }
   if (k.handleBroken !== undefined) { if (k.handleBroken) out.handleBroken = true; else delete out.handleBroken; }
+  if (k.aimObject !== undefined) {
+    const v = k.aimObject == null || k.aimObject === '' || k.aimObject === 'none' ? null : String(k.aimObject);
+    if (v) out.aimObject = v;
+    else { delete out.aimObject; delete out.aimOffset; }
+  }
+  if (k.aimOffset !== undefined) {
+    if (k.aimOffset == null || !out.aimObject) delete out.aimOffset;
+    else out.aimOffset = vec3(k.aimOffset, 'aimOffset').map(round);
+  }
   if (out.ease == null) out.ease = 'easeInOut';
   if (out.fov == null) out.fov = 40;
   if (out.roll == null) out.roll = 0;
@@ -597,6 +606,8 @@ export const OPS = {
       if (!next.handleIn) delete existing.handleIn;
       if (!next.handleOut) delete existing.handleOut;
       if (!next.handleBroken) delete existing.handleBroken;
+      if (!next.aimObject) { delete existing.aimObject; delete existing.aimOffset; }
+      if (!next.aimOffset) delete existing.aimOffset;
       Object.assign(existing, next);
       sortKeys(doc);
       return { id: existing.id, replaced: true };
@@ -618,6 +629,8 @@ export const OPS = {
     if (!next.handleIn) delete k.handleIn; // handleIn: null resets to auto
     if (!next.handleOut) delete k.handleOut; // handleOut: null resets to auto
     if (!next.handleBroken) delete k.handleBroken;
+    if (!next.aimObject) { delete k.aimObject; delete k.aimOffset; }
+    if (!next.aimOffset) delete k.aimOffset;
     Object.assign(k, next);
     if (k.t > doc.timeline.duration) doc.timeline.duration = k.t;
     sortKeys(doc);
@@ -653,7 +666,7 @@ export const OPS = {
     const t1 = round(t0 + over);
     if (oldEnd) tl.keys = tl.keys.filter((k) => k !== oldEnd);
     const here = edit || tl.keys.find((k) => Math.abs(k.t - t0) < 1e-3);
-    let start = op.from ? normKey({ ...op.from, t: t0 }) : here || sampleCamera({ ...tl, speed: 'linear' }, t0);
+    let start = op.from ? normKey({ ...op.from, t: t0 }) : here || sampleCamera({ ...tl, speed: 'linear' }, t0, doc.objects);
     if (!start) throw new Error('the shot has no camera keys yet: key a framing first, or pass from (canvas cam ... --from-view)');
     start = { position: start.position.map(round), target: start.target.map(round), fov: round(start.fov ?? 40), roll: round(start.roll ?? 0) };
     const args = op.move === 'pull-out' ? { ...op, by: -Math.abs(op.by ?? 0) || undefined, pull: true } : op;
@@ -857,7 +870,7 @@ export const OPS = {
     if (st) tl.start = round(st); else delete tl.start;
     if (op.frame && !op.blank) {
       const t = Math.max(0, Math.min(src.duration, st - (src.start || 0)));
-      const p = sampleCamera(src, t);
+      const p = sampleCamera(src, t, doc.objects);
       const r3 = (v) => round(v);
       tl.keys = p ? [{ id: 'k1', ...normKey({ t: 0, position: p.position.map(r3), target: p.target.map(r3), fov: r3(p.fov), roll: r3(p.roll), ease: 'easeInOut' }) }] : [];
       tl.speed = 'linear';
@@ -888,7 +901,7 @@ export const OPS = {
     if (!(t >= f - 1e-6 && t <= tl.duration - f + 1e-6)) throw new Error(`cut inside the shot: t must be ${round(f)}–${round(tl.duration - f)} s`);
     if ((tl.speed ?? 'linear') !== 'linear') throw new Error('this shot has a speed curve: set it to linear before cutting (canvas timeline --speed linear)');
     const keys = [...tl.keys].sort((a, b) => a.t - b.t);
-    const pose = sampleCamera(tl, t);
+    const pose = sampleCamera(tl, t, doc.objects);
     const here = keys.find((k) => Math.abs(k.t - t) < 1e-3);
     const r3 = (v) => round(v);
     const framing = pose && { position: pose.position.map(r3), target: pose.target.map(r3), fov: r3(pose.fov), roll: r3(pose.roll) };

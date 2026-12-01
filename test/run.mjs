@@ -1304,3 +1304,28 @@ test('3D curve handles: auto handles match Catmull-Rom identically, custom handl
   const restoredMid = sampleCamera(doc.timeline, 1.0).position;
   for (let i = 0; i < 3; i++) assert.ok(Math.abs(restoredMid[i] - catmullMid[i]) < 1e-9);
 });
+
+test('camera aimObject: tracks animated object continuously with adjustable aimOffset and blends across keyframes', () => {
+  let { doc } = applyOps(createDoc(), [
+    { op: 'add', type: 'person', name: 'hero', position: [0, 0, 0] },
+    { op: 'anim.move', id: 'hero', to: [10, 0, 0], at: 0, over: 4, ease: 'linear' },
+    { op: 'add', type: 'box', name: 'target2', position: [0, 2, -6] },
+    { op: 'key.clear' },
+    { op: 'key.add', id: 'k1', t: 0, position: [0, 2, 8], target: [0, 1, 0], ease: 'linear', aimObject: 'hero', aimOffset: [0, 1.2, 0] },
+    { op: 'key.add', id: 'k2', t: 2, position: [5, 2, 8], target: [5, 1, 0], ease: 'linear', aimObject: 'hero', aimOffset: [0, 1.8, 0] },
+    { op: 'key.add', id: 'k3', t: 4, position: [8, 2, 8], target: [0, 2, -6], ease: 'linear', aimObject: 'target2', aimOffset: [0, 0.5, 0] },
+  ]);
+  // At t=1.0, hero is at [2.5, 0, 0], offset interpolates to [0, 1.5, 0] -> target [2.5, 1.5, 0]
+  const s1 = sampleCamera(doc.timeline, 1.0, doc.objects);
+  assert.deepEqual(s1.target.map((v) => +v.toFixed(3)), [2.5, 1.5, 0]);
+  // At t=3.0 (halfway between tracking hero [7.5, 1.8, 0] and target2 [0, 2.5, -6]) -> [3.75, 2.15, -3]
+  const s3 = sampleCamera(doc.timeline, 3.0, doc.objects);
+  assert.deepEqual(s3.target.map((v) => +v.toFixed(3)), [3.75, 2.15, -3]);
+  // Persists through migrate and clears cleanly
+  const reloaded = migrate(JSON.parse(JSON.stringify(doc)));
+  assert.equal(reloaded.timeline.keys[0].aimObject, 'hero');
+  assert.deepEqual(reloaded.timeline.keys[0].aimOffset, [0, 1.2, 0]);
+  ({ doc } = applyOps(doc, { op: 'key.update', id: 'k1', aimObject: null }));
+  assert.equal('aimObject' in doc.timeline.keys[0], false);
+  assert.equal('aimOffset' in doc.timeline.keys[0], false);
+});
