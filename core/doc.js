@@ -195,6 +195,12 @@ const vec3 = (v, name) => {
   if (!isVec3(v)) throw new Error(`${name} must be [x, y, z] numbers, got ${JSON.stringify(v)}`);
   return [...v];
 };
+// see-through objects (glass): 0..1, 1 = solid. Faces are one-sided, so from inside a closed shape it is invisible.
+const opacity = (v) => {
+  const n = +v;
+  if (!(n >= 0 && n <= 1)) throw new Error(`opacity must be a number from 0 to 1, got ${JSON.stringify(v)}`);
+  return round(n);
+};
 const color = (c) => {
   if (c == null) return DEFAULT_COLOR;
   if (typeof c === 'string' && /^#[0-9a-f]{3}$/i.test(c)) c = '#' + [...c.slice(1)].map((h) => h + h).join('');
@@ -246,14 +252,14 @@ function normParams(type, params = {}, base) {
   return out;
 }
 
-const OBJECT_FIELDS = new Set(['op', 'type', 'name', 'id', 'newId', 'position', 'rotation', 'scale', 'move', 'color', 'note', 'size', 'params', 'anim', 'shot']);
+const OBJECT_FIELDS = new Set(['op', 'type', 'name', 'id', 'newId', 'position', 'rotation', 'scale', 'move', 'color', 'opacity', 'note', 'size', 'params', 'anim', 'shot']);
 
 // Split loose fields ({w:2, r:1}) out of an op into params. Unknown fields are errors (catches typos).
 function pickParams(type, op) {
   const spec = PRIMITIVES[type];
   for (const k of Object.keys(op)) {
     if (!OBJECT_FIELDS.has(k) && !(k in spec.params) && op[k] !== undefined) {
-      throw new Error(`${type} has no field or param "${k}" (params: ${Object.keys(spec.params).join(', ')}; fields: position, rotation, scale, move, color, name, note, size)`);
+      throw new Error(`${type} has no field or param "${k}" (params: ${Object.keys(spec.params).join(', ')}; fields: position, rotation, scale, move, color, opacity, name, note, size)`);
     }
   }
   const params = { ...(op.params || {}) };
@@ -487,6 +493,7 @@ export const OPS = {
     };
     if (type === 'model' && !obj.params.file) throw new Error('a model needs a file: upload it with "canvas import <file.glb>"');
     if (op.note) obj.note = String(op.note);
+    if (op.opacity != null) obj.opacity = opacity(op.opacity);
     if (Array.isArray(op.anim) && op.anim.length) { obj.anim = op.anim.map((k) => normAnimKey(k, obj)); syncAnim(obj); }
     doc.objects.push(obj);
     return { id };
@@ -518,6 +525,7 @@ export const OPS = {
       syncAnim(o);
     }
     if (op.color != null) o.color = color(op.color);
+    if (op.opacity != null) { const v = opacity(op.opacity); if (v === 1) delete o.opacity; else o.opacity = v; }
     if (op.note != null) o.note = String(op.note);
     return { id: o.id };
   },

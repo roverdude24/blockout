@@ -13,6 +13,8 @@ import { toast } from './ui/kit.js';
 
 const DEG = Math.PI / 180;
 const r3 = (v) => Math.round(v * 1000) / 1000;
+// a selected camera key takes Move or Rotate (Scale means nothing for a camera, so it moves)
+const keyMode = () => (store.state.gizmo === 'rotate' ? 'rotate' : 'translate');
 const ACCENT = new THREE.Color('#ff5a1f');
 const LENS = { min: 8, max: 300 }; // mm, the same range as the timeline's lens field
 const SAFE = { top: 52, bottom: 124, side: 16, chat: 364, gap: 24 }; // keep the shot frame clear of the floating UI
@@ -58,8 +60,8 @@ export class Viewport {
     store.on('state', (c) => {
       if (c.view) this._applyView();
       if (c.selection) this._applySelection();
-      if (c.gizmo) this.gizmo.setMode(store.state.gizmo);
-      if (c.key) this._rebuildPath();
+      if (c.gizmo) this.gizmo.setMode(this.gizmo.object === this.keyProxy ? keyMode() : store.state.gizmo);
+      if (c.key) { this._rebuildPath(); this._applyKeyGizmo(); }
       if (c.chat || c.beside) this.layout();
     });
   }
@@ -197,6 +199,12 @@ export class Viewport {
       this.dragging = e.value;
       if (!e.value) this._commitTransform();
     });
+    // A camera key being dragged or turned: redraw the path through where the key is now, before it is committed.
+    this.gizmo.addEventListener('objectChange', () => {
+      if (this.gizmo.object !== this.keyProxy || !this.keyProxy.userData.id) return;
+      const tl = store.doc?.timeline, id = this.keyProxy.userData.id, pose = this._keyPoseFromProxy();
+      if (tl) this._rebuildPath({ ...tl, keys: tl.keys.map((k) => (k.id === id ? { ...k, ...pose } : k)) });
+    });
   }
 
   _buildShotHelpers() {
@@ -212,17 +220,122 @@ export class Viewport {
     this.targetPath = new THREE.LineSegments(new THREE.BufferGeometry(), line(0xff5a1f, 0.25));
     this.keyDots = new THREE.Group();
     this.helpers.add(this.rig, this.aimLine, this.targetDot, this.path, this.targetPath, this.keyDots);
+    // The gizmo grabs this stand-in when a camera key is selected (and no object is). It is posed like the
+    // camera at that key (a camera, so lookAt faces -Z and roll is a turn about its view axis): Move drags
+    // the key's position (the aim point stays put), Rotate turns its aim and roll (the aim distance stays).
+    this.keyProxy = new THREE.PerspectiveCamera(); this.keyProxy.name = 'key-proxy';
+    this.scene.add(this.keyProxy);
+  }
+
+  _poseKeyProxy(k) {
+    const p = this.keyProxy;
+    p.position.fromArray(k.position);
+    p.up.set(0, 1, 0);
+    p.lookAt(...k.target);
+    if (k.roll) p.rotateZ(k.roll * DEG);
+    p.userData.id = k.id;
+    p.userData.dist = Math.max(0.01, p.position.distanceTo(new THREE.Vector3(...k.target)));
+  }
+
+  /** The key's position, aim point and roll as the key handle now has them. */
+  _keyPoseFromProxy() {
+    const p = this.keyProxy;
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(p.quaternion);
+    const target = p.position.clone().addScaledVector(fwd, p.userData.dist || 1);
+    // roll = the handle's turn about its view axis, measured against a level camera aimed the same way
+    const level = new THREE.PerspectiveCamera(); level.position.copy(p.position); level.lookAt(target);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(p.quaternion).applyQuaternion(level.quaternion.clone().invert());
+    const roll = Math.round(Math.atan2(-up.x, up.y) / DEG * 100) / 100;
+    return { position: p.position.toArray().map(r3), target: target.toArray().map(r3), roll };
+  }
+
+  /** Is the pointer on the camera body (the rig at the playhead)? Free view only. */
+  _onRig(e) {
+    if (store.state.view !== 'free' || !this.rig.visible) return false;
+    const rect = this.canvas.getBoundingClientRect(), v = this.rig.position.clone().project(this.freeCam);
+    if (v.z < -1 || v.z > 1) return false;
+    return Math.hypot(rect.left + (v.x + 1) / 2 * rect.width - e.clientX, rect.top + (1 - v.y) / 2 * rect.height - e.clientY) < 22;
+  }
+
+  /** Time on the drawn camera path under the pointer (within a few pixels), or null. Free view only. */
+  _pathTimeAt(e) {
+    const tl = store.doc?.timeline;
+    if (!tl || store.state.view !== 'free' || !tl.keys.length) return null;
+    const rect = this.canvas.getBoundingClientRect(), v = new THREE.Vector3();
+    const N = Math.max(2, Math.ceil(tl.duration * 30));
+    let best = null, bestD = 7; // px
+    for (let i = 0; i <= N; i++) {
+      const t = (i / N) * tl.duration, s = sampleCamera(tl, t);
+      if (!s) break;
+      v.fromArray(s.position).project(this.freeCam);
+      if (v.z < -1 || v.z > 1) continue;
+      const d = Math.hypot(rect.left + (v.x + 1) / 2 * rect.width - e.clientX, rect.top + (1 - v.y) / 2 * rect.height - e.clientY);
+      if (d < bestD) { best = t; bestD = d; }
+    }
+    return best;
+  }
+
+  /** Select the camera key at time t, adding one there (the camera's pose at t) when there is none. */
+  async _selectKeyAt(t) {
+    const tl = store.doc.timeline, half = 0.5 / (tl.fps || 24);
+    const near = tl.keys.find((k) => Math.abs(k.t - t) < half);
+    if (near) { store.set({ key: near.id, selection: null }); return; }
+    const s = sampleCamera(tl, t);
+    if (!s) return;
+    const [r] = await store.op({ op: 'key.add', t: +t.toFixed(3), position: s.position.map(r3), target: s.target.map(r3), fov: s.fov, roll: s.roll || 0 }, 'key camera');
+    store.set({ key: r.id, selection: null });
+  }
+
+  /** The camera key whose diamond is under the pointer (within a few pixels, nearest first), free view only. */
+  _keyAtScreen(e) {
+    const tl = store.doc?.timeline;
+    if (!tl || store.state.view !== 'free') return null;
+    const rect = this.canvas.getBoundingClientRect(), v = new THREE.Vector3();
+    let best = null, bestD = 14; // px
+    for (const k of tl.keys) {
+      v.fromArray(k.position).project(this.freeCam);
+      if (v.z < -1 || v.z > 1) continue; // behind the camera or past the far plane
+      const d = Math.hypot(rect.left + (v.x + 1) / 2 * rect.width - e.clientX, rect.top + (1 - v.y) / 2 * rect.height - e.clientY);
+      if (d < bestD) { best = k; bestD = d; }
+    }
+    return best;
+  }
+
+  /** Put the translate gizmo on the selected camera key (free view, no object selected), or take it off. */
+  _applyKeyGizmo() {
+    const k = store.state.key && store.doc?.timeline?.keys.find((x) => x.id === store.state.key);
+    const on = k && !store.state.selection && store.state.view === 'free';
+    if (on) {
+      if (this.dragging && this.gizmo.object === this.keyProxy) return;
+      this._poseKeyProxy(k);
+      if (this.gizmo.object !== this.keyProxy) this.gizmo.attach(this.keyProxy);
+      this.gizmo.setMode(keyMode());
+    } else if (this.gizmo.object === this.keyProxy) {
+      this.gizmo.detach();
+      this.gizmo.setMode(store.state.gizmo);
+      this.keyProxy.userData.id = null;
+    }
   }
 
   _bindPicking() {
     const ray = new THREE.Raycaster();
     let down = null;
     this._on('pointerdown', (e) => {
-      down = (this.gizmo.axis && store.state.selection) ? null : { x: e.clientX, y: e.clientY, button: e.button };
+      down = (this.gizmo.axis && this.gizmo.object) ? null : { x: e.clientX, y: e.clientY, button: e.button };
     });
     this._on('pointerup', (e) => {
       if (!down || down.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4 || this.dragging) { down = null; return; }
       down = null;
+      // In free view, camera handles come before aiming: a key's diamond selects that key; the camera body
+      // selects the key at the playhead (keying it there if needed); a click on the path adds a key there.
+      // The selected key then takes the gizmo: Move (1) drags its position, Rotate (2) turns its aim and roll.
+      if (!(e.ctrlKey || e.metaKey)) {
+        const key = this._keyAtScreen(e);
+        if (key) { store.set({ key: key.id, selection: null }); return; }
+        if (this._onRig(e)) { this._selectKeyAt(store.state.time).catch(() => {}); return; }
+        const pt = this._pathTimeAt(e);
+        if (pt != null) { this._selectKeyAt(pt).catch(() => {}); return; }
+      }
       const rect = this.canvas.getBoundingClientRect();
       const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
       ray.setFromCamera(ndc, this.activeCam);
@@ -439,6 +552,7 @@ export class Viewport {
     this.shotOrbit.enabled = shot;
     this.gizmo.camera = this.activeCam;
     this.helpers.visible = !shot;
+    this._applyKeyGizmo(); // key handles live in free view only, with the path
     store.set({ camDirty: false });
     this.layout();
   }
@@ -490,6 +604,11 @@ export class Viewport {
         m.geoKey = geoKey;
       }
       mesh.material.color.set(o.color);
+      const op = o.opacity ?? 1;
+      if (mesh.material.opacity !== op || mesh.material.transparent !== op < 1) {
+        mesh.material.opacity = op; mesh.material.transparent = op < 1; mesh.material.depthWrite = op >= 1;
+        mesh.castShadow = op >= 1; mesh.material.needsUpdate = true;
+      }
       if (!(this.dragging && this.gizmo.object === mesh)) {
         mesh.position.fromArray(o.position);
         mesh.rotation.set(o.rotation[0] * DEG, o.rotation[1] * DEG, o.rotation[2] * DEG, 'XYZ');
@@ -519,13 +638,19 @@ export class Viewport {
       this._tint(m, sel && m.tint);
     }
     const m = id && this.meshes.get(id);
-    if (m) this.gizmo.attach(m.mesh); else this.gizmo.detach();
+    if (m) { this.gizmo.attach(m.mesh); this.gizmo.setMode(store.state.gizmo); } else if (this.gizmo.object !== this.keyProxy) this.gizmo.detach();
     this._rebuildObjPath();
+    this._applyKeyGizmo();
   }
 
   _commitTransform() {
     const mesh = this.gizmo.object;
     if (!mesh) return;
+    if (mesh === this.keyProxy) {
+      const id = mesh.userData.id;
+      if (id) store.op({ op: 'key.update', id, ...this._keyPoseFromProxy() }, `${keyMode() === 'rotate' ? 'turn' : 'move'} key ${id}`).catch(() => {});
+      return;
+    }
     const id = mesh.userData.id;
     const o = store.object(id);
     store.op({
@@ -537,8 +662,8 @@ export class Viewport {
     }, `move ${id}`).catch(() => {});
   }
 
-  _rebuildPath() {
-    const tl = store.doc?.timeline;
+  /** Draw the camera path and key diamonds (tl: a preview timeline while a key is being dragged). */
+  _rebuildPath(tl = store.doc?.timeline) {
     if (!tl) return;
     const N = Math.max(2, Math.ceil(tl.duration * 30));
     const keys = [...tl.keys].sort((a, b) => a.t - b.t);

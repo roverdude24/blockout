@@ -91,7 +91,16 @@ export function mountTimeline(root, { viewport, exporter }) {
   pathSel.classList.add('tl-path');
   // a key that starts a preset move: reopen that move's settings
   const editMoveBtn = button({ icon: 'orbit', label: 'Edit move', kind: 'ghost', title: 'Change the settings of the move that starts at this key', onClick: () => moves.toggle(true) });
-  const keyGroup = h('div.tl-key', {}, h('span.tl-diamond'), keyTime, easeBtn, pathSel, editMoveBtn, toViewBtn, delKeyBtn);
+  // what the viewport gizmo does to the selected key: Move its position (1) or Rotate its aim and roll (2)
+  const keyGizmoSeg = segmented({
+    options: [
+      { value: 'translate', icon: 'move', title: 'Drag the key in the viewport: move the camera (1)' },
+      { value: 'rotate', icon: 'rotate', title: 'Drag the key in the viewport: turn the camera, aim and roll (2)' },
+    ],
+    value: store.state.gizmo === 'rotate' ? 'rotate' : 'translate', onChange: (v) => store.set({ gizmo: v }),
+  });
+  store.on('state', (c) => { if (c.gizmo) keyGizmoSeg.value = store.state.gizmo === 'rotate' ? 'rotate' : 'translate'; });
+  const keyGroup = h('div.tl-key', {}, h('span.tl-diamond'), keyTime, easeBtn, pathSel, keyGizmoSeg, editMoveBtn, toViewBtn, delKeyBtn);
 
   // output: shot settings chip + export
   const shotDur = h('span'), shotFps = h('span');
@@ -987,7 +996,7 @@ export function mountTimeline(root, { viewport, exporter }) {
     const k = store.state.key && store.keyById(store.state.key);
     keyGroup.style.display = k ? '' : 'none';
     const multi = selKeys.size > 1;
-    easeBtn.style.display = toViewBtn.style.display = multi ? 'none' : ''; // .cc-btn sets display, so hidden alone would not hide it
+    easeBtn.style.display = toViewBtn.style.display = keyGizmoSeg.style.display = multi ? 'none' : ''; // .cc-btn sets display, so hidden alone would not hide it
     keyCaret.setActive(moves.open);
     // a selected key that starts a move: its card offers that move's settings again
     const editable = !!(k && k.path?.move && selKeys.size < 2 && keys().at(-1)?.id !== k.id);
