@@ -63,11 +63,16 @@ export function mountTimeline(root, { viewport, exporter }) {
   const keyCaret = button({ icon: 'chevronDown', title: 'Preset camera moves from the playhead: pan, tilt, orbit, push in, crane, dolly zoom...', onClick: () => moves.toggle() });
   keyCaret.classList.add('tl-keycaret');
   const autoKeyBtn = button({
-    icon: 'record', kind: 'ghost',
-    title: 'Auto-key mode (R): automatically key camera adjustments in Shot view at the playhead',
-    onClick: () => store.set({ autoKey: !store.state.autoKey }),
+    icon: 'record', label: 'Auto', kind: 'default',
+    title: 'Auto-key mode (Shift+K or Ctrl/⌘+F9): click to toggle automatic keying of camera adjustments in Shot view',
+    onClick: () => {
+      const next = !store.state.autoKey;
+      store.set({ autoKey: next });
+      toast(next ? 'Auto-key ON — Shot camera moves key automatically (Shift+K or Ctrl/⌘+F9 to turn off)' : 'Auto-key OFF — press K or F9 to key manually', { ms: 2200 });
+    },
   });
   autoKeyBtn.classList.add('tl-autokey');
+  autoKeyBtn.setAttribute('aria-pressed', String(!!store.state.autoKey));
   let autoKeyFlashTimer = 0;
   store.on('autokey', () => {
     autoKeyBtn.classList.remove('is-flash');
@@ -1145,9 +1150,10 @@ export function mountTimeline(root, { viewport, exporter }) {
     keyBtn.setActive(store.state.camDirty);
     keyBtn.title = store.state.camDirty ? 'The camera moved: press K to key this framing' : 'Key the current view at the playhead (K)';
     autoKeyBtn.setActive(!!store.state.autoKey);
+    autoKeyBtn.setAttribute('aria-pressed', String(!!store.state.autoKey));
     autoKeyBtn.title = store.state.autoKey
-      ? 'Auto-key ON (R): camera moves in Shot view automatically update or add a keyframe'
-      : 'Auto-key OFF (R): click or press R to auto-key camera adjustments in Shot view';
+      ? 'Auto-key ON (Shift+K or Ctrl/⌘+F9): click to turn OFF'
+      : 'Auto-key OFF (Shift+K or Ctrl/⌘+F9): click to turn ON (Shot camera moves key automatically)';
     shotDur.textContent = tl.duration.toFixed(2);
     shotFps.textContent = fmtFps(tl.fps);
     syncSel();

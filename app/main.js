@@ -84,14 +84,18 @@ function refreshSel() {
 
 // ---------- help (top right) ----------
 const SHORTCUTS = [
+  ['1 2 3 + drag', 'C4D viewport nav: 1 pan · 2 zoom · 3 orbit (or Alt + Mid / Right / Left drag)'],
   ['WASD', 'fly · drag to look around the aim point'], ['Q E', 'fly down / up · Shift faster · Alt slower'], ['Z X', 'roll (Dutch tilt)'], ['Right-drag', 'with W A S D or arrows: fly and look with the mouse, scroll sets the speed'],
-  ['Click', 'aim the camera at that point'], ['Ctrl Click', 'select an object (⌘ works too)'], ['1 2 3', 'move / rotate / scale'], ['F', 'frame selection (or all)'],
-  ['Click', 'a key diamond, 3D curve handle (Alt breaks), camera body or path: edit camera keys in free view (1 move · 2 turn)'],
+  ['Click', 'aim the camera at that point'], ['Ctrl Click', 'select an object (⌘ works too)'],
+  ['1 2 3 / R T', 'move / rotate (2 or R) / scale (3 or T)'], ['O / H / F', 'C4D frame selected (O, F) · frame all (H)'],
+  ['Click', 'a key diamond, 3D curve handle (Alt breaks), camera body or path: edit camera keys in free view (1 move · 2/R turn)'],
   ['Shift D', 'duplicate (⌘D too)'], ['⌫', 'delete object or key'], ['Esc', 'deselect'],
-  ['Space', 'play / pause'], ['K', 'key the current view at the playhead'], ['R', 'toggle auto-keying mode (Shot view)'], ['C', 'Free ↔ Shot camera'], ['P', 'toggle Shot camera preview in Free view'],
-  [', .', 'previous / next keyframe (or Alt + ← →)'], ['M', 'toggle magnetic snap to keyframes'],
+  ['Space / F8', 'play / pause'], ['K / F9', 'key the current view at the playhead'], ['Shift K / ⌘F9', 'toggle Auto-key mode (Ctrl+F9 too)'],
+  ['C', 'Free ↔ Shot camera'], ['P', 'toggle Shot camera preview in Free view'],
+  [', . / Ctrl F G', 'previous / next keyframe (or Alt + ← →)'], ['M', 'toggle magnetic snap to keyframes'],
+  ['← → / G', 'step a frame (G: next · Shift: 1 s)'], ['Shift F G', 'C4D jump to start / end (Home / End)'],
   ['[ ]', 'previous / next shot'], ['Shift [ ]', 'move the shot earlier / later'], ['Shift N', 'next shot (or drag across the + New shot row)'],
-  ['← →', 'step a frame (Shift: 1 s)'], ['Home', 'go to start'], ['/', 'prompt your agent'], ['⌘Z ⇧⌘Z', 'undo / redo'], ['⌘S', 'save / load scenes'],
+  ['/', 'prompt your agent'], ['⌘Z ⇧⌘Z', 'undo / redo'], ['⌘S', 'save / load scenes'],
 ];
 const helpPanel = panel({ title: 'Shortcuts', collapsible: false });
 helpPanel.classList.add('help-panel');
@@ -161,21 +165,45 @@ const undo = () => store.post('/api/undo').then((r) => !r.ok && toast(r.error));
 const redo = () => store.post('/api/redo').then((r) => !r.ok && toast(r.error));
 const step = (dt) => { store.set({ playing: false }); timeline.seek(store.state.time + dt); };
 
+const toggleAutoKey = () => {
+  const next = !store.state.autoKey;
+  store.set({ autoKey: next });
+  toast(next ? 'Auto-key ON — Shot camera moves key automatically (Shift+K or Ctrl/⌘+F9 to turn off)' : 'Auto-key OFF — press K or F9 to key manually', { ms: 2200 });
+};
+
 addEventListener('keydown', (e) => {
-  if (e.target.closest('input, select, textarea')) return;
+  if (e.target.closest?.('input, select, textarea')) return;
   const mod = e.metaKey || e.ctrlKey;
   const k = e.key.toLowerCase();
   if (mod && k === 'z') { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
   if (mod && k === 'y') { e.preventDefault(); return redo(); }
   if (mod && k === 'd') { e.preventDefault(); return duplicate(); }
+  // Cinema 4D modifier shortcuts: Ctrl/Cmd+F9 toggles Auto-key; Ctrl+F / Ctrl+G jump prev/next keyframe
+  if (mod && k === 'f9') { e.preventDefault(); return toggleAutoKey(); }
+  if (e.ctrlKey && !e.metaKey && k === 'f') { e.preventDefault(); return timeline.jumpKey(-1); }
+  if (e.ctrlKey && !e.metaKey && k === 'g') { e.preventDefault(); return timeline.jumpKey(1); }
   if (mod) return;
   const f = store.doc?.timeline.fps || 24;
+  if (e.shiftKey && k === 'k') { e.preventDefault(); return toggleAutoKey(); }
+  if (e.shiftKey && k === 'f') { e.preventDefault(); return timeline.seek(0); }
+  if (e.shiftKey && k === 'g') { e.preventDefault(); return timeline.seek(store.doc.timeline.duration); }
+  if (e.shiftKey && k === 'n') { e.preventDefault(); return timeline.shots.add(); }
+  if (e.shiftKey && k === 'd') { e.preventDefault(); return duplicate(); }
+  if (e.shiftKey && (e.code === 'BracketLeft' || e.code === 'BracketRight')) { e.preventDefault(); return timeline.shots.move(e.code === 'BracketLeft' ? -1 : 1); }
   const map = {
     ' ': () => store.set({ playing: !store.state.playing }),
-    1: () => store.set({ gizmo: 'translate', activeHandle: null }), 2: () => store.set({ gizmo: 'rotate', activeHandle: null }), 3: () => store.set({ gizmo: 'scale', activeHandle: null }),
+    f8: () => store.set({ playing: !store.state.playing }),
+    1: () => store.set({ gizmo: 'translate', activeHandle: null }),
+    2: () => store.set({ gizmo: 'rotate', activeHandle: null }),
+    3: () => store.set({ gizmo: 'scale', activeHandle: null }),
+    r: () => store.set({ gizmo: 'rotate', activeHandle: null }),
+    t: () => store.set({ gizmo: 'scale', activeHandle: null }),
     f: () => viewport.frame(store.state.selection),
+    o: () => viewport.frame(store.state.selection),
+    h: () => viewport.frame(null),
+    g: () => step(1 / f),
     k: () => timeline.keyFromView(),
-    r: () => store.set({ autoKey: !store.state.autoKey }),
+    f9: () => timeline.keyFromView(),
     c: () => { viewport.flushAutoKey(); store.set({ view: store.state.view === 'shot' ? 'free' : 'shot' }); },
     p: () => store.set({ pip: !store.state.pip }),
     m: () => store.set({ snapKeys: !store.state.snapKeys }),
@@ -193,9 +221,6 @@ addEventListener('keydown', (e) => {
     '[': () => timeline.shots.next(-1), ']': () => timeline.shots.next(1),
     '/': () => prompt.focus(), '?': () => { helpPanel.hidden = !helpPanel.hidden; helpBtn.setActive(!helpPanel.hidden); },
   };
-  if (e.shiftKey && k === 'n') { e.preventDefault(); return timeline.shots.add(); }
-  if (e.shiftKey && k === 'd') { e.preventDefault(); return duplicate(); }
-  if (e.shiftKey && (e.code === 'BracketLeft' || e.code === 'BracketRight')) { e.preventDefault(); return timeline.shots.move(e.code === 'BracketLeft' ? -1 : 1); }
   const fn = map[k];
   if (fn) { e.preventDefault(); fn(); }
 });

@@ -49,6 +49,7 @@ export class Viewport {
     this._bindPicking();
     this._bindLensWheel();
     this._bindFly();
+    this._bindC4DNav();
 
     this._previewTimeline = null;
     this._previewTick = 0;
@@ -832,6 +833,104 @@ export class Viewport {
     const d = fwd.multiplyScalar(v.z).add(right.multiplyScalar(v.x)).add(new THREE.Vector3(0, v.y, 0)).normalize().multiplyScalar(step);
     cam.position.add(d); orbit.target.add(d);
     orbit.update();
+  }
+
+  // Cinema 4D viewport navigation:
+  //   Hold 1 + drag (or Alt + Middle-drag): Pan
+  //   Hold 2 + drag (or Alt + Right-drag):  Zoom / Dolly
+  //   Hold 3 + drag (or Alt + Left-drag):   Orbit
+  // Tapping 1 / 2 / 3 without dragging keeps Blockout's Move / Rotate / Scale gizmo switch;
+  // starting a 1 / 2 / 3 drag restores the gizmo that was active before the key went down.
+  _bindC4DNav() {
+    const nav = this.c4dNav = { key: null, prevGizmo: null, drag: null };
+    const endDrag = () => {
+      if (!nav.drag) return;
+      const wasShot = store.state.view === 'shot';
+      nav.drag = null;
+      this.canvas.style.cursor = '';
+      this.freeOrbit.enabled = store.state.view === 'free' && !this.dragging;
+      this.shotOrbit.enabled = store.state.view === 'shot' && !this.dragging;
+      if (wasShot && store.state.autoKey && store.state.camDirty) this.commitAutoKey();
+    };
+    addEventListener('keydown', (e) => {
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (e.target.closest?.('input, select, textarea, [contenteditable]')) return;
+      if (e.key === '1' || e.key === '2' || e.key === '3') {
+        nav.key = e.key;
+        nav.prevGizmo = store.state.gizmo;
+      }
+    }, true);
+    addEventListener('keyup', (e) => {
+      if (e.key === nav.key) { nav.key = null; nav.prevGizmo = null; }
+    }, true);
+    addEventListener('blur', () => { nav.key = null; nav.prevGizmo = null; endDrag(); });
+
+    this._on('pointerdown', (e) => {
+      let mode = null;
+      if (nav.key === '1' && e.button === 0) mode = 'pan';
+      else if (nav.key === '2' && e.button === 0) mode = 'zoom';
+      else if (nav.key === '3' && e.button === 0) mode = 'orbit';
+      else if (e.altKey) {
+        if (e.button === 0) mode = 'orbit';
+        else if (e.button === 1) mode = 'pan';
+        else if (e.button === 2) mode = 'zoom';
+      }
+      if (!mode) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (nav.key && nav.prevGizmo && store.state.gizmo !== nav.prevGizmo) {
+        store.set({ gizmo: nav.prevGizmo });
+      }
+      this.aim = null;
+      this.freeOrbit.enabled = false;
+      this.shotOrbit.enabled = false;
+      if (store.state.view === 'shot') {
+        if (store.state.playing) store.set({ playing: false });
+        store.set({ camDirty: true });
+      }
+      nav.drag = { mode, x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+      try { this.canvas.setPointerCapture?.(e.pointerId); } catch {}
+      this.canvas.style.cursor = mode === 'pan' ? 'grabbing' : mode === 'zoom' ? 'ns-resize' : 'move';
+    }, { capture: true });
+
+    this._on('pointermove', (e) => {
+      if (!nav.drag) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const dx = e.clientX - nav.drag.x, dy = e.clientY - nav.drag.y;
+      nav.drag.x = e.clientX; nav.drag.y = e.clientY;
+      const cam = this.activeCam, orbit = this.activeOrbit;
+      const off = cam.position.clone().sub(orbit.target);
+      const dist = Math.max(0.15, off.length());
+      if (nav.drag.mode === 'orbit') {
+        const sph = new THREE.Spherical().setFromVector3(off);
+        sph.theta -= dx * 0.006;
+        sph.phi = Math.max(0.04, Math.min(Math.PI - 0.04, sph.phi - dy * 0.006));
+        sph.radius = dist;
+        cam.position.copy(orbit.target).add(new THREE.Vector3().setFromSpherical(sph));
+      } else if (nav.drag.mode === 'pan') {
+        const right = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0).normalize();
+        const up = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1).normalize();
+        const scale = dist * 0.0018;
+        const move = right.multiplyScalar(-dx * scale).addScaledVector(up, dy * scale);
+        cam.position.add(move);
+        orbit.target.add(move);
+      } else if (nav.drag.mode === 'zoom') {
+        const nextDist = Math.max(0.15, Math.min(800, dist * Math.exp((dy - dx * 0.5) * 0.006)));
+        cam.position.copy(orbit.target).addScaledVector(off.normalize(), nextDist);
+      }
+      orbit.update();
+    }, { capture: true });
+
+    this._on('pointerup', (e) => {
+      if (!nav.drag) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      try { this.canvas.releasePointerCapture?.(nav.drag.pointerId); } catch {}
+      endDrag();
+    }, { capture: true });
+    this._on('pointercancel', endDrag, { capture: true });
+    this._on('contextmenu', (e) => { if (e.altKey) e.preventDefault(); }, { capture: true });
   }
 
   get activeCam() { return store.state.view === 'shot' ? this.shotCam : this.freeCam; }
