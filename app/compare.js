@@ -29,7 +29,7 @@ export function mountCompare(stage) {
   closeBtn.setAttribute('aria-label', 'Close the comparison');
   // Wipe / Beside shot: the same video beside the shot frame instead (main.js wires onBeside)
   let afterFile = null;
-  const views = segmented({ value: 'wipe', options: [{ value: 'wipe', label: 'Wipe', icon: 'layers' }, { value: 'beside', label: 'Beside shot', icon: 'columns' }],
+  const views = segmented({ value: 'wipe', options: [{ value: 'wipe', label: 'Wipe', icon: 'wipe' }, { value: 'beside', label: 'Beside shot', icon: 'columns' }],
     onChange: (v) => { if (v === 'beside') { views.value = 'wipe'; api.onBeside?.(afterFile); } } });
   const bar = h('div.cc-panel.compare-bar', {}, views, playBtn, seek, timeEl, zoomEl, resetBtn, closeBtn);
   const el = h('div.compare', { hidden: true, role: 'dialog', 'aria-label': 'Compare videos' }, view, bar);

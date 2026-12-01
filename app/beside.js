@@ -21,7 +21,7 @@ export function mountBeside(stage) {
   // Wipe / Beside shot, under the pair, for a video that carries its original (an upscale)
   let current = null;
   const api = { onWipe: null };
-  const views = segmented({ value: 'beside', options: [{ value: 'wipe', label: 'Wipe', icon: 'layers' }, { value: 'beside', label: 'Beside shot', icon: 'columns' }],
+  const views = segmented({ value: 'beside', options: [{ value: 'wipe', label: 'Wipe', icon: 'wipe' }, { value: 'beside', label: 'Beside shot', icon: 'columns' }],
     onChange: (v) => { if (v === 'wipe' && current?.compare) { views.value = 'beside'; api.onWipe?.(current); } } });
   const switchEl = h('div.cc-panel.view-switch', { hidden: true }, views);
   stage.append(switchEl);

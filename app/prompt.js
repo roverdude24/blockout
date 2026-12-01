@@ -391,7 +391,7 @@ export function mountPrompt(root, { viewport, corner, beside, compare }) {
   // "Compare": a video that carries a before version (an upscale and its original) opens a wipe compare over the canvas.
   // Compare and Beside shot are one at a time: opening one closes the other.
   function compareBtn(f, v) {
-    const b = button({ icon: 'layers', label: 'Compare', kind: 'ghost', title: `Wipe between ${f.compare.name} and ${f.name} over the canvas`,
+    const b = button({ icon: 'wipe', label: 'Compare', kind: 'ghost', title: `Wipe between ${f.compare.name} and ${f.name} over the canvas`,
       onClick: () => { v.pause(); beside?.hide(); compare.show({ before: f.compare, after: f, fps: store.doc?.timeline?.fps }); } });
     b.classList.add('chat-beside', 'chat-compare');
     return b;
