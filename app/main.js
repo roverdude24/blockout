@@ -23,7 +23,8 @@ const beside = mountBeside($('stage'));
 const compare = mountCompare(document.body);
 viewport.onLayout = (v) => { beside.place(v.besideRect, v.switchAt); compare.place(); };
 // an upscale and its original: switch between the wipe and the video beside the shot
-beside.onWipe = (f) => { beside.hide(); compare.show({ before: f.compare, after: f, fps: store.doc?.timeline?.fps }); };
+// both follow the timeline, so switching keeps the moment and the play state
+beside.onWipe = (f) => { beside.hide(); compare.show({ before: f.compare, after: f }); };
 compare.onBeside = (f) => { compare.hide(); beside.show(f); };
 viewport.layout();
 const prompt = mountPrompt($('prompt'), { viewport, corner: $('corner'), beside, compare });

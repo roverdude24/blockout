@@ -741,9 +741,23 @@ try {
     await page.click('.view-switch button[data-value="wipe"]');
     await page.waitForFunction(() => !document.querySelector('.compare').hidden && document.querySelector('.beside').hidden);
     ok(true, 'Wipe on the switch opens the wipe compare');
-    await page.click('.compare-bar button[data-value="beside"]');
+    // no transport of its own: the timeline drives it, and the switch sits under the video, centred
+    const wl = await page.evaluate(() => { const c = document.querySelector('.compare'), v = c.querySelector('.compare-view').getBoundingClientRect(), s = c.querySelector('.compare-switch').getBoundingClientRect();
+      return { bar: !!c.querySelector('input[type=range]'), below: s.top >= v.bottom, centred: Math.abs((s.left + s.right) / 2 - (v.left + v.right) / 2) < 2 }; });
+    ok(await page.$eval('.shot-frame', (f) => getComputedStyle(f).display === 'none'), 'the shot frame outline is hidden while the wipe is open');
+    ok(!wl.bar && wl.below && wl.centred, `the wipe has no scrubber of its own; the switch sits centred under the video (${JSON.stringify(wl)})`);
+    const vA = () => window.canvas.compare.el.querySelector('.compare-layer:not(.compare-before) video');
+    await page.evaluate(() => window.canvas.store.set({ playing: false, time: 0.8 }));
+    await page.waitForFunction((f) => { const v = eval(f)(); return Math.abs(v.currentTime - 0.8) < 0.05; }, vA.toString());
+    ok(true, 'scrubbing the timeline moves the wipe video');
+    await page.evaluate(() => window.canvas.store.set({ playing: true }));
+    await page.waitForTimeout(300);
+    const pw = await page.evaluate((f) => { const v = eval(f)(), b = window.canvas.compare.el.querySelector('.compare-before video'); return { playing: !v.paused && !b.paused, t: v.currentTime }; }, vA.toString());
+    ok(pw.playing && pw.t > 0.8, `playing the timeline plays both sides of the wipe (${JSON.stringify(pw)})`);
+    await page.click('.compare-switch button[data-value="beside"]');
     await page.waitForFunction(() => document.querySelector('.compare').hidden && !document.querySelector('.beside').hidden);
-    ok(true, 'Beside shot in the wipe bar switches back');
+    ok(await page.evaluate(() => window.canvas.store.state.playing), 'the switch goes back to Beside shot, still playing');
+    await page.evaluate(() => window.canvas.store.set({ playing: false }));
     await page.evaluate(() => window.canvas.beside.hide());
     await page.click('.chat-compare');
     await page.waitForFunction(() => !document.querySelector('.compare').hidden);
