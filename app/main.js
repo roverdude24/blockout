@@ -21,7 +21,10 @@ const renderer = createRenderer(viewport);
 const timeline = mountTimeline($('timeline'), { viewport, exporter: renderer });
 const beside = mountBeside($('stage'));
 const compare = mountCompare(document.body);
-viewport.onLayout = (v) => { beside.place(v.besideRect); compare.place(); };
+viewport.onLayout = (v) => { beside.place(v.besideRect, v.switchAt); compare.place(); };
+// an upscale and its original: switch between the wipe and the video beside the shot
+beside.onWipe = (f) => { beside.hide(); compare.show({ before: f.compare, after: f, fps: store.doc?.timeline?.fps }); };
+compare.onBeside = (f) => { compare.hide(); beside.show(f); };
 viewport.layout();
 const prompt = mountPrompt($('prompt'), { viewport, corner: $('corner'), beside, compare });
 // the chat panel's left edge drags it wider or narrower; the top-right menu and the shot frame follow it

@@ -398,13 +398,16 @@ export class Viewport {
       const right = store.state.chat ? (chatW && chatW < W / 2 ? chatW + 24 : SAFE.chat) : SAFE.side;
       const tl = document.getElementById('timeline'); // the timeline grows with the audio lane
       const bottom = tl ? Math.max(SAFE.bottom, innerHeight - tl.getBoundingClientRect().top + 12) : SAFE.bottom;
-      const aw = W - SAFE.side - right, ah = H - SAFE.top - bottom;
+      // a video with an original to compare (an upscale) gets a Wipe / Beside shot switch under the pair
+      const below = store.state.beside?.compare ? 40 : 0;
+      const aw = W - SAFE.side - right, ah = H - SAFE.top - bottom - below;
       const V = store.state.beside?.aspect; // a chat video beside the frame: the two the same height, centred together
       const pw = V ? A + V : A, gap = V ? SAFE.gap : 0;
       let h = Math.min(ah, (aw - gap) / pw);
       const w = h * A;
       const x = SAFE.side + (aw - h * pw - gap) / 2, y = SAFE.top + (ah - h) / 2;
       this.besideRect = V ? { x: x + w + gap, y, w: h * V, h } : null;
+      this.switchAt = below ? { x: x + (h * pw + gap) / 2, y: y + h + 8 } : null;
       this.shotFrame = { x, y, w, h };
       Object.assign(this.frameEl.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
       // the frame is the camera's full view; the window is that view extended on every side
@@ -412,6 +415,7 @@ export class Viewport {
     } else {
       this.shotFrame = null;
       this.besideRect = null;
+      this.switchAt = null;
       this.shotCam.clearViewOffset();
     }
     this.shotCam.updateProjectionMatrix();
