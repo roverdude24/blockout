@@ -392,7 +392,7 @@ export function mountPrompt(root, { viewport, corner, beside, compare }) {
   // Compare and Beside shot are one at a time: opening one closes the other.
   function compareBtn(f, v) {
     const b = button({ icon: 'wipe', label: 'Compare', kind: 'ghost', title: `Wipe between ${f.compare.name} and ${f.name} over the canvas`,
-      onClick: () => { v.pause(); beside?.hide(); compare.show({ before: f.compare, after: f, fps: store.doc?.timeline?.fps }); } });
+      onClick: () => { v.pause(); beside?.hide(); compare.show({ before: f.compare, after: f }); } });
     b.classList.add('chat-beside', 'chat-compare');
     return b;
   }
