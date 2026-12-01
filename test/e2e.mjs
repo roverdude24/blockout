@@ -731,6 +731,12 @@ try {
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.wheel(0, -600);
     ok(await page.$eval('.compare-zoom', (e) => parseFloat(e.textContent) > 1), 'scrolling zooms in');
+    await page.click('.chat-msg:last-child .chat-video .chat-beside:not(.chat-compare)');
+    await page.waitForFunction(() => document.querySelector('.compare').hidden && !document.querySelector('.beside').hidden);
+    ok(true, 'Beside shot closes the wipe compare and shows the video beside the shot');
+    await page.evaluate(() => window.canvas.beside.hide());
+    await page.click('.chat-compare');
+    await page.waitForFunction(() => !document.querySelector('.compare').hidden);
     await page.keyboard.press('Escape');
     ok(await page.$eval('.compare', (e) => e.hidden), 'Esc closes it');
   }
