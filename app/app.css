@@ -224,9 +224,12 @@ body { background: var(--cc-bg); }
 .compare-label { position: absolute; bottom: 8px; max-width: 40%; padding: 3px 6px; border-radius: var(--cc-radius); background: var(--cc-surface); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--cc-mono); font-size: var(--cc-size-sm); color: var(--cc-text-dim); pointer-events: none; }
 .compare-label--before { left: 8px; }
 .compare-label--after { right: 8px; }
-.compare-bar { display: flex; align-items: center; gap: var(--cc-gap); padding: 4px 6px; flex: none; }
-.compare-seek { flex: 1; min-width: 60px; accent-color: var(--cc-accent); }
-.compare-time, .compare-zoom { font-size: var(--cc-size-sm); color: var(--cc-text-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.compare-close { position: absolute; top: 8px; left: 8px; border-radius: 50%; background: var(--cc-surface); box-shadow: var(--cc-shadow); }
+.compare-zoom { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); height: var(--cc-h); padding: 0 8px; border: 0; border-radius: var(--cc-radius);
+  background: var(--cc-surface); color: var(--cc-text-dim); font-size: var(--cc-size-sm); cursor: pointer; box-shadow: var(--cc-shadow); }
+.compare-zoom:hover { color: var(--cc-text); }
+.compare-zoom[hidden] { display: none; }
+.view-switch.compare-switch { position: static; transform: none; align-self: center; flex: none; }
 .chat-video figcaption a { color: inherit; text-decoration: none; }
 .chat-video figcaption a:hover { text-decoration: underline; }
 .chat.is-drop .chat-input-row { border-color: var(--cc-accent); box-shadow: 0 0 0 3px rgba(255,90,31,0.15); }

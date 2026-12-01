@@ -23,15 +23,9 @@ const beside = mountBeside($('stage'));
 const compare = mountCompare(document.body);
 viewport.onLayout = (v) => { beside.place(v.besideRect, v.switchAt); compare.place(); };
 // an upscale and its original: switch between the wipe and the video beside the shot
-// either way it carries on from the same moment, playing if it was
-beside.onWipe = (f) => {
-  const at = beside.currentTime, play = !!store.state.playing;
-  if (play) store.set({ playing: false });
-  beside.hide();
-  compare.show({ before: f.compare, after: f, fps: store.doc?.timeline?.fps, at, play });
-};
-compare.onBeside = (f, { at = 0, playing = false } = {}) => { compare.hide(); beside.show(f); beside.seekVideo(at, playing); };
-beside.useShot = (id) => timeline.shots.use(id);
+// both follow the timeline, so switching keeps the moment and the play state
+beside.onWipe = (f) => { beside.hide(); compare.show({ before: f.compare, after: f }); };
+compare.onBeside = (f) => { compare.hide(); beside.show(f); };
 viewport.layout();
 const prompt = mountPrompt($('prompt'), { viewport, corner: $('corner'), beside, compare });
 // the chat panel's left edge drags it wider or narrower; the top-right menu and the shot frame follow it
