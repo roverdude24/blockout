@@ -44,6 +44,8 @@ export const ICONS = {
   chevronUp: s('<path d="M5 9.5 8 6.5 11 9.5"/>'),
   chevronLeft: s('<path d="M9.5 5 6.5 8 9.5 11"/>'),
   chevronRight: s('<path d="M6.5 5 9.5 8 6.5 11"/>'),
+  // a frame split by a wipe line: the left half shaded (wipe compare)
+  wipe: s('<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M3.5 3.75h4.5v8.5H3.5a.75.75 0 0 1-.75-.75v-7a.75.75 0 0 1 .75-.75z" fill="currentColor" stroke="none" opacity=".45"/><path d="M8 1.5v13"/>'),
   history: s('<path d="M2.8 8a5.2 5.2 0 1 0 1.5-3.7"/><path d="M2.5 2.5v2.5H5"/><path d="M8 5.5V8l1.8 1.2"/>'),
   clock: s('<circle cx="8" cy="8" r="6"/><path d="M8 5v3l2 1.5"/>'),
   minus: s('<path d="M4 8h8"/>'),

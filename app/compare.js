@@ -4,7 +4,7 @@
 // the two videos play in step, the after one with sound. Drag to move the line, scroll to zoom where the pointer
 // is, Shift-drag or right-drag to pan; Space plays, ←/→ step a frame, 0 resets the zoom, Esc or × closes it.
 
-import { h, button, icon } from './ui/kit.js';
+import { h, button, icon, segmented } from './ui/kit.js';
 
 export function mountCompare(stage) {
   const vBefore = h('video', { muted: true, playsInline: true, preload: 'auto' });
@@ -13,7 +13,7 @@ export function mountCompare(stage) {
   const inner = (v) => h('div.compare-inner', {}, v);
   const after = h('div.compare-layer', {}, inner(vAfter));
   const before = h('div.compare-layer.compare-before', {}, inner(vBefore));
-  // The handle: a hairline down the whole view, and a grip that rides at the pointer's height.
+  // The handle: a hairline down the whole view, and a grip fixed at its middle.
   const knob = h('div.compare-knob', { 'aria-hidden': 'true' }, icon('chevronLeft'), icon('chevronRight'));
   const line = h('div.compare-line', {}, knob);
   const labelB = h('div.compare-label.compare-label--before');
@@ -27,7 +27,11 @@ export function mountCompare(stage) {
   const resetBtn = button({ label: 'Fit', kind: 'ghost', title: 'Reset the zoom (0)', onClick: () => { setZoom(1, 0, 0); } });
   const closeBtn = button({ icon: 'close', kind: 'ghost', title: 'Close (Esc)', onClick: () => hide() });
   closeBtn.setAttribute('aria-label', 'Close the comparison');
-  const bar = h('div.cc-panel.compare-bar', {}, playBtn, seek, timeEl, zoomEl, resetBtn, closeBtn);
+  // Wipe / Beside shot: the same video beside the shot frame instead (main.js wires onBeside)
+  let afterFile = null;
+  const views = segmented({ value: 'wipe', options: [{ value: 'wipe', label: 'Wipe', icon: 'wipe' }, { value: 'beside', label: 'Beside shot', icon: 'columns' }],
+    onChange: (v) => { if (v === 'beside') { views.value = 'wipe'; api.onBeside?.(afterFile); } } });
+  const bar = h('div.cc-panel.compare-bar', {}, views, playBtn, seek, timeEl, zoomEl, resetBtn, closeBtn);
   const el = h('div.compare', { hidden: true, role: 'dialog', 'aria-label': 'Compare videos' }, view, bar);
   stage.append(el);
 
@@ -55,13 +59,10 @@ export function mountCompare(stage) {
     if (drag === 'wipe') wipeTo(e.clientX);
   });
   view.addEventListener('pointermove', (e) => {
-    gripAt(e.clientY);
     if (drag === 'wipe') wipeTo(e.clientX);
     else if (drag === 'pan') { setZoom(zoom, px + e.clientX - last[0], py + e.clientY - last[1]); last = [e.clientX, e.clientY]; }
   });
   const end = () => { drag = null; view.classList.remove('is-panning', 'is-wiping'); };
-  // the grip follows the pointer up and down the line, kept clear of the ends
-  const gripAt = (y) => { const r = view.getBoundingClientRect(); knob.style.top = `${Math.min(r.height - 32, Math.max(32, y - r.top))}px`; };
   view.addEventListener('pointerup', end);
   view.addEventListener('pointercancel', end);
   const wipeTo = (x) => { const r = view.getBoundingClientRect(); setSplit(r.width ? (x - r.left) / r.width : 0.5); };
@@ -118,13 +119,14 @@ export function mountCompare(stage) {
 
   /** Open the comparison: before on the left of the line, after on the right. */
   function show({ before: b, after: a, fps: f }) {
+    afterFile = a;
+    views.hidden = !api.onBeside;
     fps = f || 24;
     vBefore.src = b.url; vAfter.src = a.url;
     labelB.textContent = b.label || b.name || 'Before';
     labelA.textContent = a.label || a.name || 'After';
     el.hidden = false;
     setSplit(0.5); setZoom(1, 0, 0); place();
-    knob.style.top = '50%';
     cancelAnimationFrame(raf); tick();
     requestAnimationFrame(place);
   }
@@ -135,5 +137,6 @@ export function mountCompare(stage) {
     cancelAnimationFrame(raf);
     el.hidden = true;
   }
-  return { el, show, hide, place, get open() { return !el.hidden; } };
+  const api = { el, show, hide, place, onBeside: null, get open() { return !el.hidden; } };
+  return api;
 }

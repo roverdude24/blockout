@@ -731,6 +731,22 @@ try {
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.wheel(0, -600);
     ok(await page.$eval('.compare-zoom', (e) => parseFloat(e.textContent) > 1), 'scrolling zooms in');
+    await page.click('.chat-msg:last-child .chat-video .chat-beside:not(.chat-compare)');
+    await page.waitForFunction(() => document.querySelector('.compare').hidden && !document.querySelector('.beside').hidden);
+    ok(true, 'Beside shot closes the wipe compare and shows the video beside the shot');
+    // the Wipe / Beside shot switch under the view flips between the two
+    await page.waitForSelector('.view-switch:not([hidden])');
+    const sw = await page.evaluate(() => { const s = document.querySelector('.view-switch').getBoundingClientRect(), b = document.querySelector('.beside').getBoundingClientRect(), tl = document.querySelector('#timeline').getBoundingClientRect(); return { top: s.top, bottom: s.bottom, videoBottom: b.bottom, tlTop: tl.top }; });
+    ok(sw.top >= sw.videoBottom && sw.bottom <= sw.tlTop, `the view switch sits under the shot view, above the timeline (${JSON.stringify(sw)})`);
+    await page.click('.view-switch button[data-value="wipe"]');
+    await page.waitForFunction(() => !document.querySelector('.compare').hidden && document.querySelector('.beside').hidden);
+    ok(true, 'Wipe on the switch opens the wipe compare');
+    await page.click('.compare-bar button[data-value="beside"]');
+    await page.waitForFunction(() => document.querySelector('.compare').hidden && !document.querySelector('.beside').hidden);
+    ok(true, 'Beside shot in the wipe bar switches back');
+    await page.evaluate(() => window.canvas.beside.hide());
+    await page.click('.chat-compare');
+    await page.waitForFunction(() => !document.querySelector('.compare').hidden);
     await page.keyboard.press('Escape');
     ok(await page.$eval('.compare', (e) => e.hidden), 'Esc closes it');
   }

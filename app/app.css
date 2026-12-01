@@ -198,6 +198,8 @@ body { background: var(--cc-bg); }
 .beside-close { position: absolute; top: 8px; right: 8px; border-radius: 50%; background: var(--cc-surface); box-shadow: var(--cc-shadow); }
 .beside-label { position: absolute; left: 8px; top: 8px; max-width: calc(100% - 56px); padding: 3px 6px; border-radius: var(--cc-radius); background: var(--cc-surface); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--cc-mono); font-size: var(--cc-size-sm); color: var(--cc-text-dim); }
 .beside-label:empty { display: none; }
+.view-switch { position: absolute; z-index: 5; transform: translateX(-50%); padding: 2px; border-radius: var(--cc-radius-lg); }
+.view-switch[hidden] { display: none; }
 
 /* Wipe compare over the canvas area (compare.js): before left of the line, after right of it. The line and grip sit
    on video, so they stay white in both themes (like the black behind the video). */
