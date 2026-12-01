@@ -117,6 +117,7 @@ export function mountCompare(stage) {
     labelB.textContent = b.label || b.name || 'Before';
     labelA.textContent = a.label || a.name || 'After';
     el.hidden = false;
+    document.body.classList.add('is-comparing'); // the shot frame's outline would show around the wipe
     setSplit(0.5); setZoom(1, 0, 0); place();
     cancelAnimationFrame(raf); tick();
     requestAnimationFrame(place);
@@ -124,6 +125,7 @@ export function mountCompare(stage) {
   function hide() {
     if (el.hidden) return;
     el.hidden = true;
+    document.body.classList.remove('is-comparing');
     vAfter.pause(); vBefore.pause();
     for (const v of [vAfter, vBefore]) { v.removeAttribute('src'); v.load(); }
     cancelAnimationFrame(raf);

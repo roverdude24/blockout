@@ -7,6 +7,7 @@ body { background: var(--cc-bg); }
 /* shot view: the frame is clear, the overscan around it (the scene past the frame edge) is dimmed */
 .shot-frame { position: absolute; pointer-events: none; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55), 0 0 0 200vmax rgba(24, 24, 22, 0.55); }
 .shot-frame[hidden] { display: none; }
+.is-comparing .shot-frame { display: none; } /* the wipe compare covers the canvas: no frame outline around it */
 
 /* top left: selection */
 #hud { position: fixed; top: 12px; left: 12px; display: flex; gap: 8px; z-index: 10; }

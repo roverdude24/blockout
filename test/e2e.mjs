@@ -744,6 +744,7 @@ try {
     // no transport of its own: the timeline drives it, and the switch sits under the video, centred
     const wl = await page.evaluate(() => { const c = document.querySelector('.compare'), v = c.querySelector('.compare-view').getBoundingClientRect(), s = c.querySelector('.compare-switch').getBoundingClientRect();
       return { bar: !!c.querySelector('input[type=range]'), below: s.top >= v.bottom, centred: Math.abs((s.left + s.right) / 2 - (v.left + v.right) / 2) < 2 }; });
+    ok(await page.$eval('.shot-frame', (f) => getComputedStyle(f).display === 'none'), 'the shot frame outline is hidden while the wipe is open');
     ok(!wl.bar && wl.below && wl.centred, `the wipe has no scrubber of its own; the switch sits centred under the video (${JSON.stringify(wl)})`);
     const vA = () => window.canvas.compare.el.querySelector('.compare-layer:not(.compare-before) video');
     await page.evaluate(() => window.canvas.store.set({ playing: false, time: 0.8 }));
