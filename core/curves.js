@@ -192,6 +192,68 @@ export const isCut = (key) => resolveEase(key?.ease) === 'hold';
 // Mirror an end point so the spline starts/ends without a kink.
 const extrap = (a, b) => [2 * a[0] - b[0], 2 * a[1] - b[1], 2 * a[2] - b[2]];
 
+// Centripetal Catmull-Rom knot distance and exact equivalent cubic-Bezier relative tangent handles
+// for segment p1 -> p2 (using neighbors p0 and p3). Matches catmull(p0, p1, p2, p3, s) identically.
+const knotDist = (a, b) => Math.max(1e-4, Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])));
+
+function autoSegmentHandles(p0, p1, p2, p3) {
+  const d1 = knotDist(p0, p1), d2 = knotDist(p1, p2), d3 = knotDist(p2, p3);
+  const w1a = (d2 * d2) / (d1 * (d1 + d2)), w1b = d1 / (d1 + d2);
+  const w2a = d3 / (d2 + d3), w2b = (d2 * d2) / (d3 * (d2 + d3));
+  const out = [0, 0, 0], inp = [0, 0, 0];
+  for (let i = 0; i < 3; i++) {
+    out[i] = (w1a * (p1[i] - p0[i]) + w1b * (p2[i] - p1[i])) / 3;
+    inp[i] = -(w2a * (p2[i] - p1[i]) + w2b * (p3[i] - p2[i])) / 3;
+  }
+  return { out, in: inp };
+}
+
+function cubicBezier3(p0, c1, c2, p3, t) {
+  const u = 1 - t, u2 = u * u, t2 = t * t;
+  const b0 = u2 * u, b1 = 3 * u2 * t, b2 = 3 * u * t2, b3 = t2 * t;
+  return [
+    b0 * p0[0] + b1 * c1[0] + b2 * c2[0] + b3 * p3[0],
+    b0 * p0[1] + b1 * c1[1] + b2 * c2[1] + b3 * p3[1],
+    b0 * p0[2] + b1 * c1[2] + b2 * c2[2] + b3 * p3[2],
+  ];
+}
+
+function segAutoPosHandles(keys, i) {
+  const a = keys[i], b = keys[i + 1];
+  const prev = i > 0 && !isCut(keys[i - 1]) ? keys[i - 1] : null;
+  const next = !isCut(b) ? keys[i + 2] : null;
+  const p0 = prev?.position ?? extrap(a.position, b.position);
+  const p3 = next?.position ?? extrap(b.position, a.position);
+  return autoSegmentHandles(p0, a.position, b.position, p3);
+}
+
+/**
+ * Effective 3D spatial curve handles (relative offsets from key.position) for a camera key in a timeline.
+ * Returns { hasIn, hasOut, in, out, customIn, customOut, broken }.
+ */
+export function keyPositionHandles(timeline, keyId) {
+  const empty = { hasIn: false, hasOut: false, in: null, out: null, customIn: false, customOut: false, broken: false };
+  if (!timeline?.keys?.length) return empty;
+  if ((timeline.interp ?? 'smooth') !== 'smooth') return empty;
+  const keys = [...timeline.keys].sort((a, b) => a.t - b.t);
+  const i = keys.findIndex((k) => k.id === keyId);
+  if (i < 0) return empty;
+  const k = keys[i];
+  const hasIn = i > 0 && !isCut(keys[i - 1]) && !keys[i - 1].path;
+  const hasOut = i < keys.length - 1 && !isCut(k) && !k.path;
+  const inVec = hasIn ? (k.handleIn ? [...k.handleIn] : segAutoPosHandles(keys, i - 1).in) : null;
+  const outVec = hasOut ? (k.handleOut ? [...k.handleOut] : segAutoPosHandles(keys, i).out) : null;
+  return {
+    hasIn,
+    hasOut,
+    in: inVec,
+    out: outVec,
+    customIn: hasIn && !!k.handleIn,
+    customOut: hasOut && !!k.handleOut,
+    broken: !!k.handleBroken,
+  };
+}
+
 /** Map shot time t (seconds) through the timeline-wide speed curve. */
 export function remapTime(timeline, t) {
   const dur = Math.max(1e-6, timeline.duration);
@@ -227,6 +289,12 @@ export function sampleCamera(timeline, t) {
   if (a.path && !isCut(a)) return { ...travel(a, b, s), ...out, ...(a.path.type === 'dollyZoom' ? { fov: dollyZoomFov(a, b, s) } : {}) };
   const pick = (field) => {
     if (!smooth) return lerp3(a[field], b[field], s);
+    if (field === 'position' && !isCut(a) && (a.handleOut || b.handleIn)) {
+      const auto = segAutoPosHandles(keys, i);
+      const c1 = add3(a.position, a.handleOut ?? auto.out);
+      const c2 = add3(b.position, b.handleIn ?? auto.in);
+      return cubicBezier3(a.position, c1, c2, b.position, s);
+    }
     const p0 = prev?.[field] ?? extrap(a[field], b[field]);
     const p3 = next?.[field] ?? extrap(b[field], a[field]);
     return catmull(p0, a[field], b[field], p3, s);

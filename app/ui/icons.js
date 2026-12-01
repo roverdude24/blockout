@@ -56,4 +56,11 @@ export const ICONS = {
   save: s('<path d="M3.5 2.5h7l2 2v9h-9z"/><path d="M5.5 2.5v3h4v-3M5.5 13.5v-4h5v4"/>'),
   music: s('<path d="M6 12V3.5l7-1.5V10.5"/><circle cx="4.25" cy="12" r="1.75"/><circle cx="11.25" cy="10.5" r="1.75"/>'),
   aim: s('<path d="M2 5.5V2h3.5M10.5 2H14v3.5M14 10.5V14h-3.5M5.5 14H2v-3.5"/><circle cx="8" cy="8" r="1.5"/>'),
+  prevKey: s('<path d="M4.5 5.2 7.3 8 4.5 10.8 1.7 8z"/><path d="M13.2 4.5 9.7 8l3.5 3.5"/>'),
+  nextKey: s('<path d="M11.5 5.2 14.3 8 11.5 10.8 8.7 8z"/><path d="M2.8 4.5 6.3 8l-3.5 3.5"/>'),
+  magnet: s('<path d="M4 3v5a4 4 0 0 0 8 0V3M4 6h2.5M9.5 6H12"/>'),
+  pip: s('<rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5"/><rect x="7.5" y="7" width="4.75" height="4.25" rx=".75" fill="currentColor" stroke="none"/>'),
+  tangentSmooth: s('<path d="M2.5 8h11"/><circle cx="2.5" cy="8" r="1.3" fill="currentColor"/><circle cx="13.5" cy="8" r="1.3" fill="currentColor"/><path d="M8 5.2 10.8 8 8 10.8 5.2 8z" fill="var(--cc-surface-solid)"/>'),
+  tangentBreak: s('<path d="M2.5 11.5 8 7.5l5.5 4"/><circle cx="2.5" cy="11.5" r="1.3" fill="currentColor"/><circle cx="13.5" cy="11.5" r="1.3" fill="currentColor"/><path d="M8 4.7 10.8 7.5 8 10.3 5.2 7.5z" fill="var(--cc-surface-solid)"/>'),
+  resetCurve: s('<path d="M3.2 8a4.8 4.8 0 1 0 1.4-3.4"/><path d="M3 2.5v2.4h2.4"/>'),
 };

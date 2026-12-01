@@ -86,9 +86,10 @@ function refreshSel() {
 const SHORTCUTS = [
   ['WASD', 'fly · drag to look around the aim point'], ['Q E', 'fly down / up · Shift faster · Alt slower'], ['Z X', 'roll (Dutch tilt)'], ['Right-drag', 'with W A S D or arrows: fly and look with the mouse, scroll sets the speed'],
   ['Click', 'aim the camera at that point'], ['Ctrl Click', 'select an object (⌘ works too)'], ['1 2 3', 'move / rotate / scale'], ['F', 'frame selection (or all)'],
-  ['Click', 'a key diamond, the camera body or the path: select / add a camera key, then drag it (1 move · 2 turn)'],
+  ['Click', 'a key diamond, 3D curve handle (Alt breaks), camera body or path: edit camera keys in free view (1 move · 2 turn)'],
   ['Shift D', 'duplicate (⌘D too)'], ['⌫', 'delete object or key'], ['Esc', 'deselect'],
-  ['Space', 'play / pause'], ['K', 'key the current view at the playhead'], ['C', 'Free ↔ Shot camera'],
+  ['Space', 'play / pause'], ['K', 'key the current view at the playhead'], ['C', 'Free ↔ Shot camera'], ['P', 'toggle Shot camera preview in Free view'],
+  [', .', 'previous / next keyframe (or Alt + ← →)'], ['M', 'toggle magnetic snap to keyframes'],
   ['[ ]', 'previous / next shot'], ['Shift [ ]', 'move the shot earlier / later'], ['Shift N', 'next shot (or drag across the + New shot row)'],
   ['← →', 'step a frame (Shift: 1 s)'], ['Home', 'go to start'], ['/', 'prompt your agent'], ['⌘Z ⇧⌘Z', 'undo / redo'], ['⌘S', 'save / load scenes'],
 ];
@@ -171,14 +172,22 @@ addEventListener('keydown', (e) => {
   const f = store.doc?.timeline.fps || 24;
   const map = {
     ' ': () => store.set({ playing: !store.state.playing }),
-    1: () => store.set({ gizmo: 'translate' }), 2: () => store.set({ gizmo: 'rotate' }), 3: () => store.set({ gizmo: 'scale' }),
+    1: () => store.set({ gizmo: 'translate', activeHandle: null }), 2: () => store.set({ gizmo: 'rotate', activeHandle: null }), 3: () => store.set({ gizmo: 'scale', activeHandle: null }),
     f: () => viewport.frame(store.state.selection),
     k: () => timeline.keyFromView(),
     c: () => store.set({ view: store.state.view === 'shot' ? 'free' : 'shot' }),
-    escape: () => { store.set({ selection: null, key: null }); helpPanel.hidden = true; helpBtn.setActive(false); },
+    p: () => store.set({ pip: !store.state.pip }),
+    m: () => store.set({ snapKeys: !store.state.snapKeys }),
+    ',': () => timeline.jumpKey(-1),
+    '.': () => timeline.jumpKey(1),
+    escape: () => {
+      if (store.state.activeHandle) { store.set({ activeHandle: null }); return; }
+      store.set({ selection: null, key: null }); helpPanel.hidden = true; helpBtn.setActive(false);
+    },
     backspace: () => (store.state.selection ? removeSelected() : timeline.deleteKey()),
     delete: () => (store.state.selection ? removeSelected() : timeline.deleteKey()),
-    arrowleft: () => step(e.shiftKey ? -1 : -1 / f), arrowright: () => step(e.shiftKey ? 1 : 1 / f),
+    arrowleft: () => (e.altKey ? timeline.jumpKey(-1) : step(e.shiftKey ? -1 : -1 / f)),
+    arrowright: () => (e.altKey ? timeline.jumpKey(1) : step(e.shiftKey ? 1 : 1 / f)),
     home: () => timeline.seek(0), end: () => timeline.seek(store.doc.timeline.duration),
     '[': () => timeline.shots.next(-1), ']': () => timeline.shots.next(1),
     '/': () => prompt.focus(), '?': () => { helpPanel.hidden = !helpPanel.hidden; helpBtn.setActive(!helpPanel.hidden); },

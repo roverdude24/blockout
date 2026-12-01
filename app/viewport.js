@@ -7,9 +7,9 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { buildGeometry } from './geometry.js';
-import { isCut, sampleCamera, sampleObject, remapTime, fovToLens, lensToFov } from '/core/curves.js';
+import { isCut, sampleCamera, sampleObject, remapTime, fovToLens, lensToFov, keyPositionHandles } from '/core/curves.js';
 import { store } from './store.js';
-import { toast } from './ui/kit.js';
+import { h, button, toast } from './ui/kit.js';
 
 const DEG = Math.PI / 180;
 const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -45,9 +45,18 @@ export class Viewport {
     this._buildCameras();
     this._buildGizmo();
     this._buildShotHelpers();
+    this._buildPip();
     this._bindPicking();
     this._bindLensWheel();
     this._bindFly();
+
+    this._previewTimeline = null;
+    this._previewTick = 0;
+    this._lastPipSig = '';
+    this._altHeld = false;
+    addEventListener('keydown', (e) => { if (e.key === 'Alt') this._altHeld = true; }, true);
+    addEventListener('keyup', (e) => { if (e.key === 'Alt') this._altHeld = false; }, true);
+    addEventListener('blur', () => { this._altHeld = false; });
 
     this.layout();
     addEventListener('resize', () => this.layout());
@@ -60,8 +69,20 @@ export class Viewport {
     store.on('state', (c) => {
       if (c.view) this._applyView();
       if (c.selection) this._applySelection();
-      if (c.gizmo) this.gizmo.setMode(this.gizmo.object === this.keyProxy ? keyMode() : store.state.gizmo);
-      if (c.key) { this._rebuildPath(); this._applyKeyGizmo(); }
+      if (c.gizmo) {
+        if (this.gizmo.object === this.handleProxy) this.gizmo.setMode('translate');
+        else this.gizmo.setMode(this.gizmo.object === this.keyProxy ? keyMode() : store.state.gizmo);
+      }
+      if (c.key) {
+        if (store.state.activeHandle) store.set({ activeHandle: null });
+        this._rebuildPath();
+        this._applyKeyGizmo();
+      }
+      if (c.activeHandle) {
+        this._rebuildCurveHandles();
+        this._applyKeyGizmo();
+      }
+      if (c.pip || c.view) this._updatePipVisibility();
       if (c.chat || c.beside) this.layout();
     });
   }
@@ -197,13 +218,53 @@ export class Viewport {
       this.freeOrbit.enabled = !e.value && store.state.view === 'free';
       this.shotOrbit.enabled = !e.value && store.state.view === 'shot';
       this.dragging = e.value;
+      if (e.value && this.gizmo.object === this.handleProxy && this.handleProxy.userData.id) {
+        const tl = store.doc?.timeline;
+        this._handleDragStart = tl ? keyPositionHandles(tl, this.handleProxy.userData.id) : null;
+        this._handleDragPatch = null;
+      }
       if (!e.value) this._commitTransform();
     });
-    // A camera key being dragged or turned: redraw the path through where the key is now, before it is committed.
+    // A camera key or curve handle being dragged or turned: redraw the path and live preview before committing.
     this.gizmo.addEventListener('objectChange', () => {
-      if (this.gizmo.object !== this.keyProxy || !this.keyProxy.userData.id) return;
-      const tl = store.doc?.timeline, id = this.keyProxy.userData.id, pose = this._keyPoseFromProxy();
-      if (tl) this._rebuildPath({ ...tl, keys: tl.keys.map((k) => (k.id === id ? { ...k, ...pose } : k)) });
+      const tl = store.doc?.timeline;
+      if (!tl) return;
+      if (this.gizmo.object === this.keyProxy && this.keyProxy.userData.id) {
+        const id = this.keyProxy.userData.id, pose = this._keyPoseFromProxy();
+        this._previewTimeline = { ...tl, keys: tl.keys.map((k) => (k.id === id ? { ...k, ...pose } : k)) };
+        this._previewTick++;
+        this._rebuildPath(this._previewTimeline);
+        this._rebuildCurveHandles(this._previewTimeline);
+        return;
+      }
+      if (this.gizmo.object === this.handleProxy && this.handleProxy.userData.id) {
+        const id = this.handleProxy.userData.id;
+        const side = this.handleProxy.userData.side;
+        const k = tl.keys.find((x) => x.id === id);
+        if (!k || !side) return;
+        const p = this.handleProxy.position;
+        const vec = [r3(p.x - k.position[0]), r3(p.y - k.position[1]), r3(p.z - k.position[2])];
+        const patch = side === 'in' ? { handleIn: vec } : { handleOut: vec };
+        const start = this._handleDragStart || keyPositionHandles(tl, id);
+        const breakNow = !!k.handleBroken || this._altHeld;
+        if (this._altHeld && !k.handleBroken) patch.handleBroken = true;
+        if (!breakNow) {
+          const otherSide = side === 'in' ? 'out' : 'in';
+          const hasOther = otherSide === 'in' ? start.hasIn : start.hasOut;
+          const otherStart = otherSide === 'in' ? start.in : start.out;
+          const len = Math.hypot(vec[0], vec[1], vec[2]);
+          const otherLen = otherStart ? Math.hypot(otherStart[0], otherStart[1], otherStart[2]) : 0;
+          if (hasOther && len > 1e-4 && otherLen > 1e-4) {
+            const aligned = vec.map((c) => r3((-c / len) * otherLen));
+            patch[otherSide === 'in' ? 'handleIn' : 'handleOut'] = aligned;
+          }
+        }
+        this._handleDragPatch = patch;
+        this._previewTimeline = { ...tl, keys: tl.keys.map((x) => (x.id === id ? { ...x, ...patch } : x)) };
+        this._previewTick++;
+        this._rebuildPath(this._previewTimeline);
+        this._rebuildCurveHandles(this._previewTimeline);
+      }
     });
   }
 
@@ -219,12 +280,183 @@ export class Viewport {
     this.path = new THREE.LineSegments(new THREE.BufferGeometry(), line(0xff5a1f, 0.7));
     this.targetPath = new THREE.LineSegments(new THREE.BufferGeometry(), line(0xff5a1f, 0.25));
     this.keyDots = new THREE.Group();
-    this.helpers.add(this.rig, this.aimLine, this.targetDot, this.path, this.targetPath, this.keyDots);
+    // 3D curve tangent handles for the selected camera key (free view, smooth segments)
+    const HANDLE_COLOR = 0x0ea5e9;
+    this.handleLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: HANDLE_COLOR, transparent: true, opacity: 0.9, depthTest: false }));
+    this.handleLines.renderOrder = 10;
+    const hGeo = new THREE.SphereGeometry(0.11, 14, 10);
+    this.handleInDot = new THREE.Mesh(hGeo, new THREE.MeshBasicMaterial({ color: HANDLE_COLOR, depthTest: false }));
+    this.handleOutDot = new THREE.Mesh(hGeo, new THREE.MeshBasicMaterial({ color: HANDLE_COLOR, depthTest: false }));
+    this.handleInDot.renderOrder = this.handleOutDot.renderOrder = 11;
+    this.handleInDot.visible = this.handleOutDot.visible = this.handleLines.visible = false;
+    this.helpers.add(this.rig, this.aimLine, this.targetDot, this.path, this.targetPath, this.keyDots, this.handleLines, this.handleInDot, this.handleOutDot);
     // The gizmo grabs this stand-in when a camera key is selected (and no object is). It is posed like the
     // camera at that key (a camera, so lookAt faces -Z and roll is a turn about its view axis): Move drags
     // the key's position (the aim point stays put), Rotate turns its aim and roll (the aim distance stays).
     this.keyProxy = new THREE.PerspectiveCamera(); this.keyProxy.name = 'key-proxy';
-    this.scene.add(this.keyProxy);
+    // And this stand-in when one of the selected key's 3D curve tangent handles ('in' | 'out') is active.
+    this.handleProxy = new THREE.Object3D(); this.handleProxy.name = 'handle-proxy';
+    this.scene.add(this.keyProxy, this.handleProxy);
+  }
+
+  // ---------- live Shot camera picture-in-picture viewer (Free view) ----------
+  _buildPip() {
+    const PIP_KEY = 'cc-pip-box';
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(PIP_KEY) || 'null'); } catch {}
+    this._pipBox = {
+      x: Number.isFinite(saved?.x) ? saved.x : 12,
+      y: Number.isFinite(saved?.y) ? saved.y : 52,
+      maxDim: Number.isFinite(saved?.maxDim) ? Math.max(140, Math.min(480, saved.maxDim)) : 270,
+    };
+    this._pipW = 160; this._pipH = 90;
+    const saveBox = () => { try { localStorage.setItem(PIP_KEY, JSON.stringify(this._pipBox)); } catch {} };
+
+    this.pipMeta = h('span.cc-mono.pip-meta');
+    const toShotBtn = button({ icon: 'frame', kind: 'ghost', title: 'Switch to Shot view (C)', onClick: () => store.set({ view: 'shot' }) });
+    toShotBtn.classList.add('pip-iconbtn');
+    const closeBtn = button({ icon: 'close', kind: 'ghost', title: 'Hide camera preview (P)', onClick: () => store.set({ pip: false }) });
+    closeBtn.classList.add('pip-iconbtn');
+    const head = h('div.pip-head', { title: 'Drag to move camera preview' },
+      h('span.pip-dot'), h('span.pip-title', {}, 'Shot'), this.pipMeta, toShotBtn, closeBtn);
+    this.pipCanvas = h('canvas.pip-canvas', { title: 'Double-click to switch to Shot view (C)' });
+    this.pipCtx = this.pipCanvas.getContext('2d');
+    this.pipEmpty = h('div.pip-empty', { hidden: true }, 'No camera keys');
+    const grip = h('div.pip-resize', { title: 'Drag to resize · double-click to reset' });
+    this.pipBody = h('div.pip-body', {}, this.pipCanvas, this.pipEmpty, grip);
+    this.pipPanel = h('div.cc-panel.pip-panel', { hidden: true }, head, this.pipBody);
+    document.body.append(this.pipPanel);
+
+    this.pipCanvas.addEventListener('dblclick', () => store.set({ view: 'shot' }));
+    // drag header to move PiP anywhere on screen
+    head.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('button')) return;
+      e.preventDefault();
+      head.setPointerCapture(e.pointerId);
+      const sx = e.clientX, sy = e.clientY, x0 = this._pipBox.x, y0 = this._pipBox.y;
+      this.pipPanel.classList.add('is-dragging');
+      const onMove = (ev) => {
+        this._pipBox.x = x0 + (ev.clientX - sx);
+        this._pipBox.y = y0 + (ev.clientY - sy);
+        this._layoutPip();
+      };
+      const onUp = () => {
+        this.pipPanel.classList.remove('is-dragging');
+        head.removeEventListener('pointermove', onMove);
+        head.removeEventListener('pointerup', onUp);
+        head.removeEventListener('pointercancel', onUp);
+        saveBox();
+      };
+      head.addEventListener('pointermove', onMove);
+      head.addEventListener('pointerup', onUp);
+      head.addEventListener('pointercancel', onUp);
+    });
+    // drag bottom-right corner to resize PiP preserving exact shot aspect ratio
+    grip.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      grip.setPointerCapture(e.pointerId);
+      const sx = e.clientX, sy = e.clientY, d0 = this._pipBox.maxDim;
+      const onMove = (ev) => {
+        const delta = Math.abs(ev.clientX - sx) > Math.abs(ev.clientY - sy) ? (ev.clientX - sx) : (ev.clientY - sy);
+        this._pipBox.maxDim = Math.round(Math.max(140, Math.min(480, d0 + delta)));
+        this._layoutPip();
+      };
+      const onUp = () => {
+        grip.removeEventListener('pointermove', onMove);
+        grip.removeEventListener('pointerup', onUp);
+        grip.removeEventListener('pointercancel', onUp);
+        saveBox();
+      };
+      grip.addEventListener('pointermove', onMove);
+      grip.addEventListener('pointerup', onUp);
+      grip.addEventListener('pointercancel', onUp);
+    });
+    grip.addEventListener('dblclick', (e) => { e.stopPropagation(); this._pipBox.maxDim = 270; this._layoutPip(); saveBox(); });
+  }
+
+  _updatePipVisibility() {
+    if (!this.pipPanel) return;
+    const show = store.state.view === 'free' && !!store.state.pip && !!store.doc;
+    this.pipPanel.hidden = !show;
+    if (show) {
+      this._lastPipSig = '';
+      this._layoutPip();
+    }
+  }
+
+  _layoutPip() {
+    if (!this.pipPanel || !store.doc) return;
+    const aspect = Math.max(0.25, Math.min(4, store.doc.meta.width / store.doc.meta.height));
+    const maxDim = this._pipBox.maxDim;
+    const cw = aspect >= 1 ? maxDim : Math.round(maxDim * aspect);
+    const ch = aspect >= 1 ? Math.round(maxDim / aspect) : maxDim;
+    this._pipW = Math.max(84, cw);
+    this._pipH = Math.max(84, ch);
+    this.pipBody.style.width = `${this._pipW}px`;
+    this.pipBody.style.height = `${this._pipH}px`;
+    const headH = 26, pad = 6;
+    const pw = this._pipW + pad * 2, ph = this._pipH + headH + pad * 2;
+    const tl = document.getElementById('timeline');
+    const maxY = (tl ? tl.getBoundingClientRect().top - 12 : innerHeight - 124) - ph;
+    const x = Math.max(12, Math.min(innerWidth - pw - 12, this._pipBox.x));
+    const y = Math.max(12, Math.min(Math.max(12, maxY), this._pipBox.y));
+    this.pipPanel.style.left = `${Math.round(x)}px`;
+    this.pipPanel.style.top = `${Math.round(y)}px`;
+  }
+
+  _ensureOff(width, height) {
+    if (this.off?.renderer.getContext().isContextLost()) { this.off.renderer.dispose(); this.off = null; }
+    if (!this.off) {
+      const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, logarithmicDepthBuffer: true });
+      renderer.setPixelRatio(1);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
+      this.off = { renderer, w: 0, h: 0, cam: new THREE.PerspectiveCamera(40, 1, 0.05, 2000) };
+    }
+    if (this.off.w !== width || this.off.h !== height) {
+      this.off.renderer.setSize(width, height, false);
+      this.off.w = width; this.off.h = height;
+    }
+    return this.off;
+  }
+
+  _renderPip() {
+    if (!this.pipPanel || this.pipPanel.hidden || !store.doc || store.state.view !== 'free' || store.state.exporting) return;
+    const hasKeys = store.doc.timeline.keys.length > 0;
+    this.pipEmpty.hidden = hasKeys;
+    this.pipCanvas.hidden = !hasKeys;
+    if (!hasKeys) {
+      if (this.pipMeta.textContent !== '') this.pipMeta.textContent = '';
+      return;
+    }
+    const meta = `${Math.round(fovToLens(this.shotCam.fov))}mm · ${store.state.time.toFixed(2)}s`;
+    if (this.pipMeta.textContent !== meta) this.pipMeta.textContent = meta;
+
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    const bw = Math.max(2, Math.round(this._pipW * dpr));
+    const bh = Math.max(2, Math.round(this._pipH * dpr));
+    const p = this.shotCam.position, q = this.shotCam.quaternion;
+    const sig = `${store.rev}|${store.state.time.toFixed(4)}|${this._previewTick}|${p.x.toFixed(3)},${p.y.toFixed(3)},${p.z.toFixed(3)}|${q.x.toFixed(4)},${q.y.toFixed(4)},${q.z.toFixed(4)},${q.w.toFixed(4)}|${this.shotCam.fov.toFixed(3)}|${bw}x${bh}|${this.loading.size}|${store.doc.env.grid ? 1 : 0}`;
+    if (sig === this._lastPipSig) return;
+    this._lastPipSig = sig;
+
+    if (this.pipCanvas.width !== bw || this.pipCanvas.height !== bh) {
+      this.pipCanvas.width = bw;
+      this.pipCanvas.height = bh;
+    }
+    const { renderer } = this._ensureOff(bw, bh);
+    const aspect = store.doc.meta.width / store.doc.meta.height;
+    if (Math.abs(this.shotCam.aspect - aspect) > 1e-4) { this.shotCam.aspect = aspect; this.shotCam.updateProjectionMatrix(); }
+    const restore = [[this.helpers, this.helpers.visible], [this.gizmoHelper, this.gizmoHelper.visible]];
+    this.helpers.visible = false;
+    this.gizmoHelper.visible = false;
+    const sel = store.state.selection && this.meshes.get(store.state.selection);
+    if (sel) { sel.edges.material.color.set(0x000000); sel.edges.material.opacity = 0.22; this._tint(sel, false); }
+    renderer.render(this.scene, this.shotCam);
+    for (const [o, v] of restore) o.visible = v;
+    if (sel) this._applySelection();
+    this.pipCtx.drawImage(renderer.domElement, 0, 0, bw, bh);
   }
 
   _poseKeyProxy(k) {
@@ -279,11 +511,16 @@ export class Viewport {
   async _selectKeyAt(t) {
     const tl = store.doc.timeline, half = 0.5 / (tl.fps || 24);
     const near = tl.keys.find((k) => Math.abs(k.t - t) < half);
-    if (near) { store.set({ key: near.id, selection: null }); return; }
+    if (near) {
+      const patch = { key: near.id, selection: null, activeHandle: null };
+      if (store.state.snapKeys) { patch.playing = false; patch.time = near.t; patch.camDirty = false; }
+      store.set(patch);
+      return;
+    }
     const s = sampleCamera(tl, t);
     if (!s) return;
     const [r] = await store.op({ op: 'key.add', t: +t.toFixed(3), position: s.position.map(r3), target: s.target.map(r3), fov: s.fov, roll: s.roll || 0 }, 'key camera');
-    store.set({ key: r.id, selection: null });
+    store.set({ key: r.id, selection: null, activeHandle: null });
   }
 
   /** The camera key whose diamond is under the pointer (within a few pixels, nearest first), free view only. */
@@ -301,19 +538,101 @@ export class Viewport {
     return best;
   }
 
-  /** Put the translate gizmo on the selected camera key (free view, no object selected), or take it off. */
+  /** Which 3D curve tangent handle ('in' | 'out') on the selected key is under the pointer, or null. */
+  _handleAtScreen(e) {
+    if (store.state.view !== 'free' || !store.state.key || store.state.selection) return null;
+    const rect = this.canvas.getBoundingClientRect(), v = new THREE.Vector3();
+    let best = null, bestD = 16; // px
+    for (const [side, dot] of [['in', this.handleInDot], ['out', this.handleOutDot]]) {
+      if (!dot.visible) continue;
+      v.copy(dot.position).project(this.freeCam);
+      if (v.z < -1 || v.z > 1) continue;
+      const d = Math.hypot(rect.left + (v.x + 1) / 2 * rect.width - e.clientX, rect.top + (1 - v.y) / 2 * rect.height - e.clientY);
+      if (d < bestD) { best = side; bestD = d; }
+    }
+    return best;
+  }
+
+  /** Draw the selected camera key's 3D Bezier curve handles (in/out) in free view. */
+  _rebuildCurveHandles(tl = this._previewTimeline || store.doc?.timeline) {
+    const id = store.state.key;
+    const show = !!tl && !!id && !store.state.selection && store.state.view === 'free';
+    if (!show) {
+      this.handleInDot.visible = this.handleOutDot.visible = this.handleLines.visible = false;
+      return;
+    }
+    const k = tl.keys.find((x) => x.id === id);
+    const h = k && keyPositionHandles(tl, id);
+    if (!k || !h || (!h.hasIn && !h.hasOut)) {
+      this.handleInDot.visible = this.handleOutDot.visible = this.handleLines.visible = false;
+      return;
+    }
+    const kp = new THREE.Vector3(...k.position);
+    const pts = [];
+    const active = store.state.activeHandle;
+    const baseCol = h.broken ? 0xf59e0b : 0x0ea5e9;
+    this.handleLines.material.color.setHex(baseCol);
+    if (h.hasIn && h.in) {
+      const pIn = new THREE.Vector3(k.position[0] + h.in[0], k.position[1] + h.in[1], k.position[2] + h.in[2]);
+      this.handleInDot.position.copy(pIn);
+      this.handleInDot.visible = true;
+      this.handleInDot.material.color.setHex(active === 'in' ? 0xff5a1f : baseCol);
+      pts.push(kp.clone(), pIn);
+    } else this.handleInDot.visible = false;
+    if (h.hasOut && h.out) {
+      const pOut = new THREE.Vector3(k.position[0] + h.out[0], k.position[1] + h.out[1], k.position[2] + h.out[2]);
+      this.handleOutDot.position.copy(pOut);
+      this.handleOutDot.visible = true;
+      this.handleOutDot.material.color.setHex(active === 'out' ? 0xff5a1f : baseCol);
+      pts.push(kp.clone(), pOut);
+    } else this.handleOutDot.visible = false;
+    this.handleLines.geometry.dispose();
+    this.handleLines.geometry = new THREE.BufferGeometry().setFromPoints(pts);
+    this.handleLines.visible = pts.length > 0;
+  }
+
+  _updateHandleScales() {
+    for (const dot of [this.handleInDot, this.handleOutDot]) {
+      if (!dot.visible) continue;
+      const dist = this.freeCam.position.distanceTo(dot.position);
+      const s = Math.max(0.65, Math.min(3.0, dist * 0.14));
+      dot.scale.setScalar(s);
+    }
+  }
+
+  /** Put the gizmo on the selected camera key (or its active 3D curve handle) in free view, or take it off. */
   _applyKeyGizmo() {
     const k = store.state.key && store.doc?.timeline?.keys.find((x) => x.id === store.state.key);
     const on = k && !store.state.selection && store.state.view === 'free';
+    if (on && store.state.activeHandle) {
+      const side = store.state.activeHandle;
+      const h = keyPositionHandles(store.doc.timeline, k.id);
+      const vec = side === 'in' ? (h.hasIn ? h.in : null) : (h.hasOut ? h.out : null);
+      if (vec) {
+        if (this.dragging && this.gizmo.object === this.handleProxy) return;
+        this.handleProxy.position.set(k.position[0] + vec[0], k.position[1] + vec[1], k.position[2] + vec[2]);
+        this.handleProxy.userData.id = k.id;
+        this.handleProxy.userData.side = side;
+        if (this.gizmo.object !== this.handleProxy) this.gizmo.attach(this.handleProxy);
+        this.gizmo.setMode('translate');
+        this.keyProxy.userData.id = null;
+        return;
+      }
+      store.set({ activeHandle: null });
+    }
     if (on) {
       if (this.dragging && this.gizmo.object === this.keyProxy) return;
       this._poseKeyProxy(k);
       if (this.gizmo.object !== this.keyProxy) this.gizmo.attach(this.keyProxy);
       this.gizmo.setMode(keyMode());
-    } else if (this.gizmo.object === this.keyProxy) {
+      this.handleProxy.userData.id = null;
+      this.handleProxy.userData.side = null;
+    } else if (this.gizmo.object === this.keyProxy || this.gizmo.object === this.handleProxy) {
       this.gizmo.detach();
       this.gizmo.setMode(store.state.gizmo);
       this.keyProxy.userData.id = null;
+      this.handleProxy.userData.id = null;
+      this.handleProxy.userData.side = null;
     }
   }
 
@@ -326,12 +645,19 @@ export class Viewport {
     this._on('pointerup', (e) => {
       if (!down || down.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4 || this.dragging) { down = null; return; }
       down = null;
-      // In free view, camera handles come before aiming: a key's diamond selects that key; the camera body
-      // selects the key at the playhead (keying it there if needed); a click on the path adds a key there.
-      // The selected key then takes the gizmo: Move (1) drags its position, Rotate (2) turns its aim and roll.
+      // In free view, camera handles come before aiming: a 3D curve handle selects that handle; a key's
+      // diamond selects that key (and snaps the playhead to it when snap is on); the camera body selects
+      // the key at the playhead; a click on the path adds a key there.
       if (!(e.ctrlKey || e.metaKey)) {
+        const handleSide = this._handleAtScreen(e);
+        if (handleSide) { store.set({ activeHandle: handleSide, selection: null }); return; }
         const key = this._keyAtScreen(e);
-        if (key) { store.set({ key: key.id, selection: null }); return; }
+        if (key) {
+          const patch = { key: key.id, selection: null, activeHandle: null };
+          if (store.state.snapKeys) { patch.playing = false; patch.time = key.t; patch.camDirty = false; }
+          store.set(patch);
+          return;
+        }
         if (this._onRig(e)) { this._selectKeyAt(store.state.time).catch(() => {}); return; }
         const pt = this._pathTimeAt(e);
         if (pt != null) { this._selectKeyAt(pt).catch(() => {}); return; }
@@ -348,7 +674,15 @@ export class Viewport {
     });
     // On macOS Ctrl-click also fires a context menu: suppress it over the canvas.
     this._on('contextmenu', (e) => { if (e.ctrlKey) e.preventDefault(); });
-    this._on('dblclick', () => { if (store.state.selection) this.frame(store.state.selection); });
+    this._on('dblclick', (e) => {
+      const hs = this._handleAtScreen(e);
+      if (hs && store.state.key) {
+        const patch = hs === 'in' ? { handleIn: null } : { handleOut: null };
+        store.op({ op: 'key.update', id: store.state.key, ...patch }, 'reset curve handle').catch(() => {});
+        return;
+      }
+      if (store.state.selection) this.frame(store.state.selection);
+    });
   }
 
   // Ctrl/Cmd + scroll (and trackpad pinch, which browsers send as ctrl + wheel) changes the focal length
@@ -532,6 +866,7 @@ export class Viewport {
       this.shotCam.clearViewOffset();
     }
     this.shotCam.updateProjectionMatrix();
+    this._layoutPip();
     this.onLayout?.(this);
   }
 
@@ -552,7 +887,10 @@ export class Viewport {
     this.shotOrbit.enabled = shot;
     this.gizmo.camera = this.activeCam;
     this.helpers.visible = !shot;
+    if (shot && store.state.activeHandle) store.set({ activeHandle: null });
+    this._rebuildCurveHandles();
     this._applyKeyGizmo(); // key handles live in free view only, with the path
+    this._updatePipVisibility();
     store.set({ camDirty: false });
     this.layout();
   }
@@ -626,6 +964,8 @@ export class Viewport {
     if (store.state.selection && !this.meshes.has(store.state.selection)) store.set({ selection: null });
     this._applySelection();
     this._rebuildPath();
+    this._rebuildCurveHandles();
+    this._updatePipVisibility();
     this.layout();
   }
 
@@ -638,17 +978,31 @@ export class Viewport {
       this._tint(m, sel && m.tint);
     }
     const m = id && this.meshes.get(id);
-    if (m) { this.gizmo.attach(m.mesh); this.gizmo.setMode(store.state.gizmo); } else if (this.gizmo.object !== this.keyProxy) this.gizmo.detach();
+    if (m) {
+      if (store.state.activeHandle) store.set({ activeHandle: null });
+      this.gizmo.attach(m.mesh);
+      this.gizmo.setMode(store.state.gizmo);
+    } else if (this.gizmo.object !== this.keyProxy && this.gizmo.object !== this.handleProxy) this.gizmo.detach();
     this._rebuildObjPath();
+    this._rebuildCurveHandles();
     this._applyKeyGizmo();
   }
 
   _commitTransform() {
     const mesh = this.gizmo.object;
     if (!mesh) return;
+    if (mesh === this.handleProxy) {
+      const id = mesh.userData.id, patch = this._handleDragPatch;
+      this._previewTimeline = null;
+      this._handleDragStart = null;
+      this._handleDragPatch = null;
+      if (id && patch) store.op({ op: 'key.update', id, ...patch }, 'adjust camera curve').catch(() => {});
+      return;
+    }
     if (mesh === this.keyProxy) {
-      const id = mesh.userData.id;
-      if (id) store.op({ op: 'key.update', id, ...this._keyPoseFromProxy() }, `${keyMode() === 'rotate' ? 'turn' : 'move'} key ${id}`).catch(() => {});
+      const id = mesh.userData.id, pose = this._keyPoseFromProxy();
+      this._previewTimeline = null;
+      if (id) store.op({ op: 'key.update', id, ...pose }, `${keyMode() === 'rotate' ? 'turn' : 'move'} key ${id}`).catch(() => {});
       return;
     }
     const id = mesh.userData.id;
@@ -689,6 +1043,7 @@ export class Viewport {
       dot.position.fromArray(k.position);
       this.keyDots.add(dot);
     }
+    this._rebuildCurveHandles(tl);
   }
 
   // ---------- camera ----------
@@ -904,22 +1259,25 @@ export class Viewport {
   tick() {
     const { view, time, camDirty } = store.state;
     if (!store.doc) return;
-    this.poseObjects(time);
+    const liveTl = this._previewTimeline || store.doc.timeline;
+    this.poseObjects(time, liveTl);
     this._stepAim();
     this._stepFly();
-    // shot camera follows the timeline unless the user is hand-framing it
-    if (!(view === 'shot' && camDirty)) this.poseCamera(this.shotCam, time, view === 'shot' ? this.shotOrbit : null);
+    // shot camera follows the timeline (including live keyframe / curve-handle drags) unless hand-framed
+    if (!(view === 'shot' && camDirty)) this.poseCamera(this.shotCam, time, view === 'shot' ? this.shotOrbit : null, liveTl);
     if (view === 'free') {
       this.freeOrbit.update();
       this._applyRoll(this.freeCam, this.freeOrbit, this.freeRoll);
-      this._updateRig();
+      this._updateRig(liveTl);
+      this._updateHandleScales();
     } else if (camDirty) this._applyRoll(this.shotCam, this.shotOrbit, this.shotRoll);
     this.renderer.render(this.scene, this.activeCam);
+    if (view === 'free') this._renderPip();
   }
 
-  _updateRig() {
+  _updateRig(timeline = store.doc.timeline) {
     const cam = this.shotCam;
-    const has = store.doc.timeline.keys.length > 0;
+    const has = timeline.keys.length > 0;
     this.rig.visible = this.aimLine.visible = this.targetDot.visible = has;
     if (!has) return;
     this.rig.position.copy(cam.position);
@@ -931,7 +1289,7 @@ export class Viewport {
       new THREE.Vector3(-hw * 0.35, hh * 1.08, -d), new THREE.Vector3(0, hh * 1.4, -d),
       new THREE.Vector3(0, hh * 1.4, -d), new THREE.Vector3(hw * 0.35, hh * 1.08, -d)];
     this.rigLines.geometry.setFromPoints(seg);
-    const s = sampleCamera(store.doc.timeline, store.state.time);
+    const s = sampleCamera(timeline, store.state.time);
     this.targetDot.position.fromArray(s.target);
     this.aimLine.geometry.setFromPoints([cam.position, this.targetDot.position]);
   }
@@ -967,23 +1325,7 @@ export class Viewport {
    * opts.timeline renders another shot's camera and action instead of the active one.
    */
   renderShot(t, width, height, { grid, view = 'shot', from, target, fov, up, only, extra, timeline = store.doc.timeline } = {}) {
-    // One offscreen renderer for the life of the tab, resized to each request. Making a new one per size
-    // (snapshot, storyboard, inspect sheets and save thumbnails all differ) leaked a WebGL context each
-    // time, since dispose() doesn't release it, and past the browser's limit (~16) it killed the oldest
-    // context: the viewport's, so the canvas went blank until a reload.
-    if (this.off?.renderer.getContext().isContextLost()) { this.off.renderer.dispose(); this.off = null; }
-    if (!this.off) {
-      const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, logarithmicDepthBuffer: true });
-      renderer.setPixelRatio(1);
-      renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFShadowMap;
-      this.off = { renderer, w: 0, h: 0, cam: new THREE.PerspectiveCamera(40, 1, 0.05, 2000) };
-    }
-    if (this.off.w !== width || this.off.h !== height) {
-      this.off.renderer.setSize(width, height, false);
-      this.off.w = width; this.off.h = height;
-    }
-    const { renderer, cam } = this.off;
+    const { renderer, cam } = this._ensureOff(width, height);
     if (from && target) { // a camera of the agent's own, e.g. to check one area without touching the user's view
       cam.position.fromArray(from); cam.up.set(...(up || [0, 1, 0])); cam.lookAt(...target); cam.fov = fov || 40;
     } else if (view === 'free') { cam.position.copy(this.freeCam.position); cam.quaternion.copy(this.freeCam.quaternion); cam.fov = this.freeCam.fov; }

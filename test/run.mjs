@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createDoc, applyOps, migrate, PRIMITIVES, shotList, shotTimeline, PERSON_POSES, PERSON_JOINTS, objectHeight, parseJoints, describe } from '../core/doc.js';
 import { shotBrief, briefText, describeMove, ratioOf, timelineBrief, timelineText } from '../core/brief.js';
 import { findSlots, fillRecipe, listRecipes, BUILTIN } from '../skills/blockout-render/scripts/recipe.mjs';
-import { bezier, sampleCamera, sampleObject, resolveEase, EASES, remapTime, fovToLens, lensToFov, isCut, sweep, splitEase, removeEasePoint, easeName, easeSegments, shudderOffset } from '../core/curves.js';
+import { bezier, sampleCamera, sampleObject, resolveEase, EASES, remapTime, fovToLens, lensToFov, isCut, sweep, splitEase, removeEasePoint, easeName, easeSegments, shudderOffset, keyPositionHandles } from '../core/curves.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -1260,4 +1260,47 @@ test('high detail: a Review card per prompt, and the final reply waits for writt
     await cli('say', 'Moved');
     assert.equal(log().filter((m) => m.kind === 'progress').length, cards);
   } finally { tab.destroy(); srv.kill(); }
+});
+
+test('3D curve handles: auto handles match Catmull-Rom identically, custom handles bend the curve and clear cleanly', () => {
+  let { doc } = applyOps(createDoc(), [
+    { op: 'key.clear' },
+    { op: 'key.add', id: 'k1', t: 0, position: [0, 1, 0], target: [0, 1, 10], ease: 'linear' },
+    { op: 'key.add', id: 'k2', t: 2, position: [4, 2, 3], target: [0, 1, 10], ease: 'linear' },
+    { op: 'key.add', id: 'k3', t: 4, position: [1, 3, 8], target: [0, 1, 10], ease: 'linear' },
+  ]);
+  const h1 = keyPositionHandles(doc.timeline, 'k1');
+  const h2 = keyPositionHandles(doc.timeline, 'k2');
+  const h3 = keyPositionHandles(doc.timeline, 'k3');
+  assert.deepEqual([h1.hasIn, h1.hasOut, h2.hasIn, h2.hasOut, h3.hasIn, h3.hasOut], [false, true, true, true, true, false]);
+  assert.equal(h2.customIn, false);
+  assert.equal(h2.customOut, false);
+
+  // Sample plain Catmull-Rom before touching handles
+  const catmullMid = sampleCamera(doc.timeline, 1.0).position;
+  // Set explicit handleOut/handleIn equal to the computed auto handles: must match Catmull-Rom identically!
+  const withAuto = {
+    ...doc.timeline,
+    keys: doc.timeline.keys.map((k) => (k.id === 'k1' ? { ...k, handleOut: h1.out } : k.id === 'k2' ? { ...k, handleIn: h2.in } : k)),
+  };
+  const bezierMid = sampleCamera(withAuto, 1.0).position;
+  for (let i = 0; i < 3; i++) assert.ok(Math.abs(bezierMid[i] - catmullMid[i]) < 1e-9, `axis ${i}: ${bezierMid[i]} vs ${catmullMid[i]}`);
+
+  // Bend the curve upward with custom handleOut on k1 via key.update op
+  ({ doc } = applyOps(doc, { op: 'key.update', id: 'k1', handleOut: [0, 5, 0], handleBroken: true }));
+  const bentMid = sampleCamera(doc.timeline, 1.0).position;
+  assert.ok(bentMid[1] > catmullMid[1] + 1.0, `custom handleOut lifts midpoint Y (${bentMid[1]} vs ${catmullMid[1]})`);
+  // Endpoints still hit exact key positions
+  assert.deepEqual(sampleCamera(doc.timeline, 0).position, [0, 1, 0]);
+  assert.deepEqual(sampleCamera(doc.timeline, 2).position, [4, 2, 3]);
+  // Persists through JSON round-trip / migrate
+  const reloaded = migrate(JSON.parse(JSON.stringify(doc)));
+  assert.deepEqual(reloaded.timeline.keys[0].handleOut, [0, 5, 0]);
+  assert.equal(reloaded.timeline.keys[0].handleBroken, true);
+  // Resetting with null removes custom handles and returns exact Catmull-Rom path
+  ({ doc } = applyOps(doc, { op: 'key.update', id: 'k1', handleOut: null, handleBroken: false }));
+  assert.equal('handleOut' in doc.timeline.keys[0], false);
+  assert.equal('handleBroken' in doc.timeline.keys[0], false);
+  const restoredMid = sampleCamera(doc.timeline, 1.0).position;
+  for (let i = 0; i < 3; i++) assert.ok(Math.abs(restoredMid[i] - catmullMid[i]) < 1e-9);
 });

@@ -285,6 +285,9 @@ function normKey(k, prev = {}) {
   if (k.ease != null) { resolveEase(k.ease); out.ease = k.ease; }
   if (k.path !== undefined) { const p = normPath(k.path); if (p) out.path = p; else delete out.path; }
   if (k.shudder !== undefined) { const sh = normShudder(k.shudder, prev.shudder); if (sh) out.shudder = sh; else delete out.shudder; }
+  if (k.handleIn !== undefined) { if (k.handleIn == null) delete out.handleIn; else out.handleIn = vec3(k.handleIn, 'handleIn').map(round); }
+  if (k.handleOut !== undefined) { if (k.handleOut == null) delete out.handleOut; else out.handleOut = vec3(k.handleOut, 'handleOut').map(round); }
+  if (k.handleBroken !== undefined) { if (k.handleBroken) out.handleBroken = true; else delete out.handleBroken; }
   if (out.ease == null) out.ease = 'easeInOut';
   if (out.fov == null) out.fov = 40;
   if (out.roll == null) out.roll = 0;
@@ -591,6 +594,9 @@ export const OPS = {
       const next = normKey({ ...op, t }, existing);
       if (!next.path) delete existing.path;
       if (!next.shudder) delete existing.shudder;
+      if (!next.handleIn) delete existing.handleIn;
+      if (!next.handleOut) delete existing.handleOut;
+      if (!next.handleBroken) delete existing.handleBroken;
       Object.assign(existing, next);
       sortKeys(doc);
       return { id: existing.id, replaced: true };
@@ -609,6 +615,9 @@ export const OPS = {
     const next = normKey(rest, k);
     if (!next.path) delete k.path; // path: "smooth" clears it
     if (!next.shudder) delete k.shudder; // shudder: "off" clears it
+    if (!next.handleIn) delete k.handleIn; // handleIn: null resets to auto
+    if (!next.handleOut) delete k.handleOut; // handleOut: null resets to auto
+    if (!next.handleBroken) delete k.handleBroken;
     Object.assign(k, next);
     if (k.t > doc.timeline.duration) doc.timeline.duration = k.t;
     sortKeys(doc);

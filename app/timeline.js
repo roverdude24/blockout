@@ -1,7 +1,7 @@
 // Camera timeline: transport, keyframe track, selected-key controls and the easing / speed curve editor.
 
 import { h, button, segmented, number, select, icon, toast, affix, panel, toggle as onOff } from './ui/kit.js';
-import { EASES, bezier, bezierSpeed, resolveEase, easeName, splitEase, removeEasePoint, sampleCamera, fovToLens, lensToFov, isCut, shudder, SHUDDER_DEFAULT } from '/core/curves.js';
+import { EASES, bezier, bezierSpeed, resolveEase, easeName, splitEase, removeEasePoint, sampleCamera, fovToLens, lensToFov, isCut, shudder, SHUDDER_DEFAULT, keyPositionHandles } from '/core/curves.js';
 import { store } from './store.js';
 import { mountAudioTrack } from './audiotrack.js';
 import { mountShots } from './shots.js';
@@ -41,7 +41,13 @@ const fmtFps = (v) => String(+(+v).toFixed(3));
 
 export function mountTimeline(root, { viewport, exporter }) {
   // ---------- bar: play | camera | output ----------
+  const prevKeyBtn = button({ icon: 'prevKey', kind: 'ghost', title: 'Previous keyframe (, or Alt+←)', onClick: () => jumpKey(-1) });
+  prevKeyBtn.classList.add('tl-nav');
   const playBtn = button({ icon: 'play', title: 'Play / pause (Space)', onClick: () => store.set({ playing: !store.state.playing }) });
+  const nextKeyBtn = button({ icon: 'nextKey', kind: 'ghost', title: 'Next keyframe (. or Alt+→)', onClick: () => jumpKey(1) });
+  nextKeyBtn.classList.add('tl-nav');
+  const snapBtn = button({ icon: 'magnet', kind: 'ghost', title: 'Snap playhead to keyframes (M · hold Shift to bypass)', onClick: () => store.set({ snapKeys: !store.state.snapKeys }) });
+  snapBtn.classList.add('tl-snap');
   const timeNow = h('span');
   const timeDur = h('span.tl-faint');
   const timeEl = h('span.cc-mono.tl-time', {}, timeNow, timeDur);
@@ -49,6 +55,8 @@ export function mountTimeline(root, { viewport, exporter }) {
     options: [{ value: 'free', label: 'Free', icon: 'orbit', title: 'Orbit the set (C)' }, { value: 'shot', label: 'Shot', icon: 'camera', title: 'Look through the timeline camera (C)' }],
     value: store.state.view, onChange: (v) => store.set({ view: v }),
   });
+  const pipBtn = button({ icon: 'pip', kind: 'ghost', title: 'Camera preview in Free view (P)', onClick: () => store.set({ pip: !store.state.pip }) });
+  pipBtn.classList.add('tl-pip');
   const keyBtn = button({ icon: 'keyAdd', label: 'Key', title: 'Key the current view at the playhead (K)', onClick: () => keyFromView() });
   keyBtn.classList.add('tl-keybtn');
   // Key's caret: preset camera moves (pan, orbit, dolly zoom ...) from the playhead; the popover is mounted below
@@ -97,10 +105,28 @@ export function mountTimeline(root, { viewport, exporter }) {
       { value: 'translate', icon: 'move', title: 'Drag the key in the viewport: move the camera (1)' },
       { value: 'rotate', icon: 'rotate', title: 'Drag the key in the viewport: turn the camera, aim and roll (2)' },
     ],
-    value: store.state.gizmo === 'rotate' ? 'rotate' : 'translate', onChange: (v) => store.set({ gizmo: v }),
+    value: store.state.gizmo === 'rotate' ? 'rotate' : 'translate', onChange: (v) => store.set({ gizmo: v, activeHandle: null }),
   });
   store.on('state', (c) => { if (c.gizmo) keyGizmoSeg.value = store.state.gizmo === 'rotate' ? 'rotate' : 'translate'; });
-  const keyGroup = h('div.tl-key', {}, h('span.tl-diamond'), keyTime, easeBtn, pathSel, keyGizmoSeg, editMoveBtn, toViewBtn, delKeyBtn);
+  const handleBreakBtn = button({
+    icon: 'tangentSmooth', kind: 'ghost',
+    title: '3D curve handles: Smooth (aligned) — click to break tangents, or hold Alt while dragging a handle',
+    onClick: () => {
+      const k = store.state.key && store.keyById(store.state.key);
+      if (k) updateKey({ handleBroken: !k.handleBroken });
+    },
+  });
+  handleBreakBtn.classList.add('tl-curve-break');
+  const resetCurveBtn = button({
+    icon: 'resetCurve', kind: 'ghost',
+    title: 'Reset 3D curve handles on this key back to auto smooth',
+    onClick: () => {
+      if (store.state.activeHandle) store.set({ activeHandle: null });
+      updateKey({ handleIn: null, handleOut: null, handleBroken: false });
+    },
+  });
+  resetCurveBtn.classList.add('tl-curve-reset');
+  const keyGroup = h('div.tl-key', {}, h('span.tl-diamond'), keyTime, easeBtn, pathSel, keyGizmoSeg, handleBreakBtn, resetCurveBtn, editMoveBtn, toViewBtn, delKeyBtn);
 
   // output: shot settings chip + export
   const shotDur = h('span'), shotFps = h('span');
@@ -157,7 +183,7 @@ export function mountTimeline(root, { viewport, exporter }) {
   });
 
   const shots = mountShots();
-  const bar = h('div.tl-bar', {}, playBtn, timeEl, h('span.cc-divider'), viewSeg, keyBtn, keyCaret, lensField, rollField,
+  const bar = h('div.tl-bar', {}, prevKeyBtn, playBtn, nextKeyBtn, snapBtn, timeEl, h('span.cc-divider'), viewSeg, pipBtn, keyBtn, keyCaret, lensField, rollField,
     h('span.cc-spacer'), audioTrack.btn, shotBtn, exportBtn);
 
   // The bar keeps play, the camera and output. The selected key's settings open in a card above that key
@@ -403,6 +429,42 @@ export function mountTimeline(root, { viewport, exporter }) {
 
   function seek(t) { store.set({ time: Math.max(0, Math.min(dur(), t)), camDirty: false }); }
 
+  /** Jump to the previous (-1) or next (+1) camera keyframe on the active shot, pausing and selecting it. */
+  function jumpKey(dir) {
+    const ks = keys();
+    if (!ks.length) return null;
+    const eps = 1e-3, cur = store.state.time;
+    const target = dir < 0
+      ? [...ks].reverse().find((k) => k.t < cur - eps)
+      : ks.find((k) => k.t > cur + eps);
+    if (!target) return null;
+    selKeys = new Set([target.id]);
+    store.set({ playing: false, key: target.id, selection: null, activeHandle: null, time: target.t, camDirty: false });
+    return target;
+  }
+
+  /** Magnetic keyframe snap: find a camera key within maxPx of canvas x (active shot only). */
+  function snapKeyAtX(x, maxPx = 10) {
+    if (!store.state.snapKeys || x == null) return null;
+    const ks = liveKeys(), xs = keyXs(ks);
+    let best = null, bd = maxPx;
+    for (const k of ks) {
+      const d = Math.abs(xs.get(k.id) - x);
+      if (d <= bd) { bd = d; best = k; }
+    }
+    return best && keys().find((k) => k.id === best.id);
+  }
+  function snapObjectKeyAtX(x, maxPx = 8) {
+    if (!store.state.snapKeys || x == null) return null;
+    let best = null, bd = maxPx;
+    for (const k of okeys()) {
+      const d = Math.abs(xOf(k.t) - x);
+      if (d <= bd) { bd = d; best = k; }
+    }
+    return best;
+  }
+  let snappedKeyId = null;
+
   track.addEventListener('pointerdown', (e) => {
     const x = e.offsetX;
     if (inNewRow(e.offsetY) && e.button === 0) { // new shot: click adds the next one, drag draws its span
@@ -553,7 +615,12 @@ export function mountTimeline(root, { viewport, exporter }) {
     drag.moved = true;
     const t = snap(tOf(e.offsetX), e);
     if (drag.kind === 'key') {
-      drag.dt = Math.max(drag.lo, Math.min(drag.hi, snap(tOf(e.offsetX, true), drag.shift0 ? null : e) - drag.t0));
+      let tTarget = snap(tOf(e.offsetX, true), drag.shift0 ? null : e);
+      if (store.state.snapKeys && !e.shiftKey && !drag.shift0) {
+        const okSnap = snapObjectKeyAtX(e.offsetX, 8);
+        if (okSnap) tTarget = okSnap.t;
+      }
+      drag.dt = Math.max(drag.lo, Math.min(drag.hi, tTarget - drag.t0));
       drag.t = drag.t0 + drag.dt; seek(drag.t);
     } else if (drag.kind === 'okey') { drag.t = t; seek(t); }
     else scrubTo(e.offsetX, e);
@@ -610,7 +677,8 @@ export function mountTimeline(root, { viewport, exporter }) {
       if (k) store.op([{ op: 'anim.remove', id: d.id, t: d.t0 }, { op: 'anim.key', id: d.id, t: +d.t.toFixed(3), position: k.position, rotation: k.rotation, scale: k.scale, ease: k.ease }], `retime ${d.id} key`).catch(() => {});
     }
     if (d.kind === 'box' && !d.moved) { picked = d.base; return draw(); } // a modifier-click on nothing: keep the pick
-    if (d.kind === 'scrub' && !d.moved && !keyAt(e.offsetX, e.offsetY)) { selKeys.clear(); store.set({ key: null }); }
+    if (d.kind === 'scrub' && !d.moved && !snappedKeyId && !keyAt(e.offsetX, e.offsetY)) { selKeys.clear(); store.set({ key: null, activeHandle: null }); }
+    snappedKeyId = null;
     draw();
   });
   track.addEventListener('pointerleave', () => { if (hoverNew) { hoverNew = false; draw(); } });
@@ -631,11 +699,27 @@ export function mountTimeline(root, { viewport, exporter }) {
   // ---------- actions ----------
   /** Several shots: put the playhead at action time `a`, in shot `s` (switching to it if it isn't active). */
   let switching = null, pendingAt = null;
-  function playAt(s, a, e) {
+  function playAt(s, a, e, x = null) {
     const tl = s.timeline, F = tl.fps;
     let t = Math.max(0, Math.min(tl.duration, a - (tl.start || 0)));
+    if (s.id === store.doc.shot) {
+      if (store.state.snapKeys && !e?.shiftKey) {
+        const sk = snapKeyAtX(x, 10);
+        if (sk) {
+          snappedKeyId = sk.id;
+          selKeys = new Set([sk.id]);
+          store.set({ time: sk.t, key: sk.id, selection: null, activeHandle: null, camDirty: false });
+          return;
+        }
+        const okSnap = snapObjectKeyAtX(x, 8);
+        if (okSnap) { snappedKeyId = null; return seek(okSnap.t); }
+      }
+      snappedKeyId = null;
+      if (!e?.shiftKey) t = Math.round(t * F) / F;
+      return seek(t);
+    }
+    snappedKeyId = null;
     if (!e?.shiftKey) t = Math.round(t * F) / F;
-    if (s.id === store.doc.shot) return seek(t);
     if (switching) { pendingAt = [s, a, e]; return; } // scrubbing across a cut: catch up once the switch lands
     switching = shots.use(s.id).then(() => store.set({ time: t })).finally(() => {
       switching = null;
@@ -646,10 +730,24 @@ export function mountTimeline(root, { viewport, exporter }) {
   /** Scrub to x: one shot, in its time. Several: the action time at x, in the active shot if it covers it,
    *  else the first shot that does, so the ruler and the empty parts of the rows are scrubbable too. */
   function scrubTo(x, e) {
-    if (!L) return seek(snap(tOf(x), e));
+    if (!L) {
+      if (store.state.snapKeys && !e?.shiftKey) {
+        const sk = snapKeyAtX(x, 10);
+        if (sk) {
+          snappedKeyId = sk.id;
+          selKeys = new Set([sk.id]);
+          store.set({ time: sk.t, key: sk.id, selection: null, activeHandle: null, camDirty: false });
+          return;
+        }
+        const okSnap = snapObjectKeyAtX(x, 8);
+        if (okSnap) { snappedKeyId = null; return seek(okSnap.t); }
+      }
+      snappedKeyId = null;
+      return seek(snap(tOf(x), e));
+    }
     const a = aOf(x), cur = L.active.s;
     const s = covers(cur, a) ? cur : L.rows.map((r) => r.s).find((x) => covers(x, a)) || cur;
-    playAt(s, a, e);
+    playAt(s, a, e, x);
   }
   function removeShots(ids) {
     ids = ids.filter((id) => store.doc.shots.some((x) => x.id === id));
@@ -668,10 +766,20 @@ export function mountTimeline(root, { viewport, exporter }) {
   }
 
   async function keyFromView(t = store.state.time) {
+    let targetT = t;
+    if (store.state.snapKeys) {
+      const half = 0.5 / fps();
+      const selK = store.state.key && store.keyById(store.state.key);
+      if (selK && Math.abs(selK.t - t) <= 1 / fps() + 1e-6) targetT = selK.t;
+      else {
+        const near = keys().find((k) => Math.abs(k.t - t) <= half + 1e-6);
+        if (near) targetT = near.t;
+      }
+    }
     const p = viewport.getPose();
-    const [r] = await store.op({ op: 'key.add', t: +t.toFixed(3), position: p.position, target: p.target, fov: p.fov, roll: p.roll }, 'key camera');
-    store.set({ key: r.id, camDirty: false });
-    toast(r.replaced ? `Updated key at ${t.toFixed(2)}s` : `Keyed camera at ${t.toFixed(2)}s`);
+    const [r] = await store.op({ op: 'key.add', t: +targetT.toFixed(3), position: p.position, target: p.target, fov: p.fov, roll: p.roll }, 'key camera');
+    store.set({ key: r.id, time: targetT, camDirty: false });
+    toast(r.replaced ? `Updated key at ${targetT.toFixed(2)}s` : `Keyed camera at ${targetT.toFixed(2)}s`);
   }
   function updateKey(patch) {
     const id = store.state.key;
@@ -937,6 +1045,13 @@ export function mountTimeline(root, { viewport, exporter }) {
     const cutA = new Map(cuts.filter((c) => c.tight).map((c) => [c.a.id, c])), cutB = new Map(cuts.map((c) => [c.b.id, c]));
     for (const k of ks) {
       const x = xs.get(k.id), sel = selKeys.has(k.id), r = sel ? 6 : 5;
+      const locked = store.state.snapKeys && Math.abs(k.t - store.state.time) < 1e-3;
+      if (locked) {
+        const hr = r + 3.5;
+        ctx.beginPath();
+        ctx.moveTo(x, mid - hr); ctx.lineTo(x + hr, mid); ctx.lineTo(x, mid + hr); ctx.lineTo(x - hr, mid); ctx.closePath();
+        ctx.strokeStyle = accent; ctx.globalAlpha = 0.65; ctx.lineWidth = 1.5; ctx.stroke(); ctx.lineWidth = 1; ctx.globalAlpha = 1;
+      }
       ctx.beginPath();
       if (cutA.has(k.id)) { const cx = Math.round(cutA.get(k.id).x) + 0.5; ctx.rect(cx - 1.5 - (r - 0.5), mid - r + 1, r - 0.5, 2 * r - 2); }
       else if (cutB.has(k.id)) { const cx = Math.round(cutB.get(k.id).x) + 0.5; ctx.moveTo(cx + 1.5, mid - r); ctx.lineTo(cx + 1.5 + r, mid); ctx.lineTo(cx + 1.5, mid + r); ctx.closePath(); }
@@ -987,7 +1102,14 @@ export function mountTimeline(root, { viewport, exporter }) {
     }
     loopSw.set(store.state.loop); playAllSw.set(!!store.state.playAll);
     playAllRow.hidden = store.doc.shots.length < 2;
+    const sortedKeys = keys();
+    prevKeyBtn.disabled = !sortedKeys.some((x) => x.t < t - 1e-3);
+    nextKeyBtn.disabled = !sortedKeys.some((x) => x.t > t + 1e-3);
+    snapBtn.setActive(!!store.state.snapKeys);
     viewSeg.value = store.state.view;
+    pipBtn.setActive(!!store.state.pip && store.state.view === 'free');
+    pipBtn.disabled = store.state.view === 'shot';
+    pipBtn.title = store.state.view === 'shot' ? 'Camera preview is shown in Free view (press C)' : 'Camera preview in Free view (P)';
     keyBtn.setActive(store.state.camDirty);
     keyBtn.title = store.state.camDirty ? 'The camera moved: press K to key this framing' : 'Key the current view at the playhead (K)';
     shotDur.textContent = tl.duration.toFixed(2);
@@ -997,6 +1119,18 @@ export function mountTimeline(root, { viewport, exporter }) {
     keyGroup.style.display = k ? '' : 'none';
     const multi = selKeys.size > 1;
     easeBtn.style.display = toViewBtn.style.display = keyGizmoSeg.style.display = multi ? 'none' : ''; // .cc-btn sets display, so hidden alone would not hide it
+    const kh = k && !multi ? keyPositionHandles(tl, k.id) : null;
+    handleBreakBtn.style.display = kh && kh.hasIn && kh.hasOut ? '' : 'none';
+    resetCurveBtn.style.display = kh && (kh.customIn || kh.customOut) ? '' : 'none';
+    if (kh && kh.hasIn && kh.hasOut) {
+      changed(handleBreakBtn, kh.broken, () => {
+        handleBreakBtn.replaceChildren(icon(kh.broken ? 'tangentBreak' : 'tangentSmooth'));
+        handleBreakBtn.setActive(kh.broken);
+        handleBreakBtn.title = kh.broken
+          ? '3D curve handles: Broken (independent) — click to align smooth'
+          : '3D curve handles: Smooth (aligned) — click to break tangents, or hold Alt while dragging a handle';
+      });
+    }
     keyCaret.setActive(moves.open);
     // a selected key that starts a move: its card offers that move's settings again
     const editable = !!(k && k.path?.move && selKeys.size < 2 && keys().at(-1)?.id !== k.id);
@@ -1086,7 +1220,7 @@ export function mountTimeline(root, { viewport, exporter }) {
   store.on('doc', refresh);
   store.on('state', refresh);
   new ResizeObserver(draw).observe(track);
-  return { refresh, keyFromView, seek, xAt: (t) => xOf(t), yAt: () => (L ? L.active.top + L.active.h / 2 + 2 : 0), newRowY: () => (L ? L.add.top + L.add.h / 2 : 0), rowY: (id) => { const r = L?.rows.find((x) => x.s.id === id); return r ? r.top + r.h / 2 + 1 : 0; }, pickedShots: () => [...picked], xAction: (a) => xAction(a), deleteKey, draw, loadAudio: audioTrack.loadFile, shots, objKeyBtn };
+  return { refresh, keyFromView, seek, jumpKey, xAt: (t) => xOf(t), yAt: () => (L ? L.active.top + L.active.h / 2 + 2 : 0), newRowY: () => (L ? L.add.top + L.add.h / 2 : 0), rowY: (id) => { const r = L?.rows.find((x) => x.s.id === id); return r ? r.top + r.h / 2 + 1 : 0; }, pickedShots: () => [...picked], xAction: (a) => xAction(a), deleteKey, draw, loadAudio: audioTrack.loadFile, shots, objKeyBtn };
 }
 
 /**

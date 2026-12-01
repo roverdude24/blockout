@@ -15,6 +15,9 @@ export const store = {
     view: 'free',          // 'free' (orbit the set) or 'shot' (look through the timeline camera)
     selection: null,       // object id
     key: null,             // selected camera key id
+    activeHandle: null,    // 'in' | 'out' | null: 3D curve tangent handle on the selected key
+    snapKeys: true,        // magnetic snap to camera/object keyframes on scrub & viewport key click
+    pip: true,             // live Shot camera picture-in-picture preview while in Free view
     gizmo: 'translate',    // translate | rotate | scale
     camDirty: false,       // shot camera moved by hand since the last key/seek
     agent: false,          // an agent is waiting for prompts
@@ -60,11 +63,21 @@ export const store = {
 };
 
 // Keep runtime state across the auto-reload that happens when the agent edits app code.
-const SAVE = ['time', 'view', 'selection', 'key', 'gizmo', 'loop', 'playAll'];
+const SAVE = ['time', 'view', 'selection', 'key', 'gizmo', 'loop', 'playAll', 'snapKeys', 'pip'];
+const PREFS = { snapKeys: 'cc-snap-keys', pip: 'cc-pip' };
 try {
+  for (const [k, lsKey] of Object.entries(PREFS)) {
+    const v = localStorage.getItem(lsKey);
+    if (v === '0' || v === '1') store.state[k] = v === '1';
+  }
   const saved = JSON.parse(sessionStorage.getItem('cc-state') || '{}');
   for (const k of SAVE) if (k in saved) store.state[k] = saved[k];
 } catch {}
+store.on('state', (c) => {
+  try {
+    for (const [k, lsKey] of Object.entries(PREFS)) if (c[k]) localStorage.setItem(lsKey, store.state[k] ? '1' : '0');
+  } catch {}
+});
 addEventListener('beforeunload', () => {
   try { sessionStorage.setItem('cc-state', JSON.stringify(Object.fromEntries(SAVE.map((k) => [k, store.state[k]])))); } catch {}
 });
