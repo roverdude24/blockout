@@ -205,7 +205,7 @@ body { background: var(--cc-bg); }
 /* Wipe compare over the canvas area (compare.js): before left of the line, after right of it. The line and grip sit
    on video, so they stay white in both themes (like the black behind the video). */
 .compare { position: fixed; z-index: 15; display: flex; flex-direction: column; gap: 8px; } /* covers the canvas area behind it (::before), so only the wipe and its switch show */
-.compare::before { content: ""; position: absolute; inset: -12px; z-index: -1; background: var(--cc-bg); pointer-events: none; }
+.compare::before { content: ""; position: absolute; inset: -52px -12px -12px; z-index: -1; background: var(--cc-bg); pointer-events: none; }
 .compare[hidden] { display: none; }
 .compare-view { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: var(--cc-radius-lg); background: #000; box-shadow: 0 0 0 1px var(--cc-line-strong), var(--cc-shadow); cursor: ew-resize; touch-action: none; user-select: none; }
 .compare-view.is-panning { cursor: grabbing; }

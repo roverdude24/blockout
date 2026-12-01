@@ -105,7 +105,8 @@ export function mountCompare(stage) {
     const cr = chat && chat.offsetWidth && !chat.querySelector('.chat')?.hidden ? chat.getBoundingClientRect() : null;
     const right = cr && cr.width < innerWidth / 2 ? cr.left - 12 : innerWidth;
     const bottom = tl ? tl.getBoundingClientRect().top - 12 : innerHeight;
-    Object.assign(el.style, { left: '12px', top: '12px', width: `${Math.max(200, right - 12)}px`, height: `${Math.max(160, bottom - 12)}px` });
+    const top = 52; // clear of the top-right menu, the same top margin as the shot frame
+    Object.assign(el.style, { left: '12px', top: `${top}px`, width: `${Math.max(200, right - 12)}px`, height: `${Math.max(160, bottom - top)}px` });
   }
   addEventListener('resize', place);
 
