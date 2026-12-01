@@ -30,7 +30,7 @@ export function mountCompare(stage) {
   // Wipe / Beside shot: the same video beside the shot frame instead (main.js wires onBeside)
   let afterFile = null;
   const views = segmented({ value: 'wipe', options: [{ value: 'wipe', label: 'Wipe', icon: 'wipe' }, { value: 'beside', label: 'Beside shot', icon: 'columns' }],
-    onChange: (v) => { if (v === 'beside') { views.value = 'wipe'; api.onBeside?.(afterFile); } } });
+    onChange: (v) => { if (v === 'beside') { views.value = 'wipe'; api.onBeside?.(afterFile, { at: vAfter.currentTime || 0, playing: !vAfter.paused }); } } });
   const bar = h('div.cc-panel.compare-bar', {}, views, playBtn, seek, timeEl, zoomEl, resetBtn, closeBtn);
   const el = h('div.compare', { hidden: true, role: 'dialog', 'aria-label': 'Compare videos' }, view, bar);
   stage.append(el);
@@ -118,8 +118,13 @@ export function mountCompare(stage) {
   addEventListener('resize', place);
 
   /** Open the comparison: before on the left of the line, after on the right. */
-  function show({ before: b, after: a, fps: f }) {
+  function show({ before: b, after: a, fps: f, at = 0, play = false }) {
     afterFile = a;
+    // start where the other view was, playing if it was
+    vAfter.addEventListener('loadedmetadata', () => {
+      vAfter.currentTime = Math.min(at, Math.max(0, (vAfter.duration || 0) - 0.05));
+      if (play) vAfter.play().catch(() => {});
+    }, { once: true });
     views.hidden = !api.onBeside;
     fps = f || 24;
     vBefore.src = b.url; vAfter.src = a.url;

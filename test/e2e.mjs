@@ -741,9 +741,22 @@ try {
     await page.click('.view-switch button[data-value="wipe"]');
     await page.waitForFunction(() => !document.querySelector('.compare').hidden && document.querySelector('.beside').hidden);
     ok(true, 'Wipe on the switch opens the wipe compare');
+    // switching while it plays carries on from the same moment, still playing
+    await page.evaluate(() => { const v = window.canvas.compare.el.querySelector('.compare-layer:not(.compare-before) video'); v.currentTime = 0.8; return v.play(); });
+    await page.waitForTimeout(300);
     await page.click('.compare-bar button[data-value="beside"]');
     await page.waitForFunction(() => document.querySelector('.compare').hidden && !document.querySelector('.beside').hidden);
     ok(true, 'Beside shot in the wipe bar switches back');
+    await page.waitForFunction(() => window.canvas.beside.currentTime > 0.5);
+    const b = await page.evaluate(() => ({ playing: window.canvas.store.state.playing, t: window.canvas.beside.currentTime }));
+    ok(b.playing && b.t > 0.9 && b.t < 1.9, `wipe → beside keeps playing from where it was (${JSON.stringify(b)})`);
+    await page.click('.view-switch button[data-value="wipe"]');
+    await page.waitForFunction(() => { const v = window.canvas.compare.el.querySelector('.compare-layer:not(.compare-before) video'); return !document.querySelector('.compare').hidden && v.readyState >= 2 && v.currentTime > 0.5; });
+    const w = await page.evaluate(() => { const v = window.canvas.compare.el.querySelector('.compare-layer:not(.compare-before) video'); return { playing: !v.paused, t: v.currentTime, timeline: window.canvas.store.state.playing }; });
+    ok(w.playing && !w.timeline && w.t > 0.9, `beside → wipe keeps playing from where it was, the timeline stops (${JSON.stringify(w)})`);
+    await page.click('.compare-bar button[data-value="beside"]');
+    await page.waitForFunction(() => document.querySelector('.compare').hidden && !document.querySelector('.beside').hidden);
+    await page.evaluate(() => window.canvas.store.set({ playing: false }));
     await page.evaluate(() => window.canvas.beside.hide());
     await page.click('.chat-compare');
     await page.waitForFunction(() => !document.querySelector('.compare').hidden);

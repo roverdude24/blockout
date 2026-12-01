@@ -20,7 +20,7 @@ export function mountBeside(stage) {
   stage.append(el);
   // Wipe / Beside shot, under the pair, for a video that carries its original (an upscale)
   let current = null;
-  const api = { onWipe: null };
+  const api = { onWipe: null, useShot: null };
   const views = segmented({ value: 'beside', options: [{ value: 'wipe', label: 'Wipe', icon: 'wipe' }, { value: 'beside', label: 'Beside shot', icon: 'columns' }],
     onChange: (v) => { if (v === 'wipe' && current?.compare) { views.value = 'beside'; api.onWipe?.(current); } } });
   const switchEl = h('div.cc-panel.view-switch', { hidden: true }, views);
@@ -76,6 +76,24 @@ export function mountBeside(stage) {
     for (const s of shots) { if (s.active) break; before += s.timeline.duration; }
     return before + t;
   }
+  /** Put the playhead where the video is at `vt` seconds (the inverse of videoTime), switching shot when the
+   *  video covers the whole timeline. `play` carries on playing from there (through the cuts). */
+  async function seekVideo(vt, play) {
+    const doc = store.doc;
+    if (!doc) return;
+    const shots = shotList(doc);
+    const total = shots.reduce((a, s) => a + s.timeline.duration, 0);
+    const single = shots.length < 2 || (Math.abs((video.duration || total) - total) >= 0.1 && Math.abs((video.duration || 0) - doc.timeline.duration) < 0.1);
+    let shot = shots.find((s) => s.active), t = vt;
+    if (!single) {
+      let before = 0;
+      shot = shots[shots.length - 1];
+      for (const s of shots) { if (vt < before + s.timeline.duration) { shot = s; break; } before += s.timeline.duration; }
+      t = vt - (shots.slice(0, shots.indexOf(shot)).reduce((a, s) => a + s.timeline.duration, 0));
+      if (!shot.active) await api.useShot?.(shot.id);
+    }
+    store.set({ time: Math.max(0, Math.min(store.doc.timeline.duration, t)), ...(play ? { playing: true, ...(shots.length > 1 && !single ? { playAll: true } : {}) } : {}) });
+  }
   function sync(force = false) {
     if (!store.state.beside || !video.duration) return;
     const want = Math.min(videoTime(), Math.max(0, video.duration - 0.001));
@@ -93,8 +111,10 @@ export function mountBeside(stage) {
   });
   store.on('doc', () => sync(true));
 
+  /** Where the video is now, in its own seconds (a getter, so Object.assign below must not copy it). */
+  Object.defineProperty(api, 'currentTime', { get: () => video.currentTime || 0 });
   return Object.assign(api, {
-    el, show, hide,
+    el, show, hide, seekVideo,
     /** viewport.layout() calls this with the video's rect (or null to hide it) and where the view switch goes. */
     place(r, at) {
       el.hidden = !r;
