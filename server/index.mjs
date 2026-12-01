@@ -546,12 +546,14 @@ export function startServer({ port = 5317, host = '127.0.0.1', scene, quiet = fa
 
     'GET /api/events': (req, res, url) => {
       const id = url.searchParams.get('client') || `c${Date.now()}`;
-      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
       clients.set(id, { res, connectedAt: Date.now(), lastSeen: Date.now(), visible: true });
       send(res, 'doc', { doc, rev, source: 'connect' });
       send(res, 'status', statusPayload());
       send(res, 'history', currentChat());
-      req.on('close', () => clients.delete(id));
+      const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch { clearInterval(ping); } }, 15000);
+      ping.unref?.();
+      req.on('close', () => { clearInterval(ping); clients.delete(id); });
     },
     'POST /api/presence': async (req, res) => {
       const { client, visible } = await readJson(req);

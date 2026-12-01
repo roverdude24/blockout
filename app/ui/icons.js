@@ -63,4 +63,5 @@ export const ICONS = {
   tangentSmooth: s('<path d="M2.5 8h11"/><circle cx="2.5" cy="8" r="1.3" fill="currentColor"/><circle cx="13.5" cy="8" r="1.3" fill="currentColor"/><path d="M8 5.2 10.8 8 8 10.8 5.2 8z" fill="var(--cc-surface-solid)"/>'),
   tangentBreak: s('<path d="M2.5 11.5 8 7.5l5.5 4"/><circle cx="2.5" cy="11.5" r="1.3" fill="currentColor"/><circle cx="13.5" cy="11.5" r="1.3" fill="currentColor"/><path d="M8 4.7 10.8 7.5 8 10.3 5.2 7.5z" fill="var(--cc-surface-solid)"/>'),
   resetCurve: s('<path d="M3.2 8a4.8 4.8 0 1 0 1.4-3.4"/><path d="M3 2.5v2.4h2.4"/>'),
+  record: s('<circle cx="8" cy="8" r="5.75"/><circle cx="8" cy="8" r="2.75" fill="currentColor" stroke="none"/>'),
 };

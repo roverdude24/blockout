@@ -88,7 +88,7 @@ const SHORTCUTS = [
   ['Click', 'aim the camera at that point'], ['Ctrl Click', 'select an object (⌘ works too)'], ['1 2 3', 'move / rotate / scale'], ['F', 'frame selection (or all)'],
   ['Click', 'a key diamond, 3D curve handle (Alt breaks), camera body or path: edit camera keys in free view (1 move · 2 turn)'],
   ['Shift D', 'duplicate (⌘D too)'], ['⌫', 'delete object or key'], ['Esc', 'deselect'],
-  ['Space', 'play / pause'], ['K', 'key the current view at the playhead'], ['C', 'Free ↔ Shot camera'], ['P', 'toggle Shot camera preview in Free view'],
+  ['Space', 'play / pause'], ['K', 'key the current view at the playhead'], ['R', 'toggle auto-keying mode (Shot view)'], ['C', 'Free ↔ Shot camera'], ['P', 'toggle Shot camera preview in Free view'],
   [', .', 'previous / next keyframe (or Alt + ← →)'], ['M', 'toggle magnetic snap to keyframes'],
   ['[ ]', 'previous / next shot'], ['Shift [ ]', 'move the shot earlier / later'], ['Shift N', 'next shot (or drag across the + New shot row)'],
   ['← →', 'step a frame (Shift: 1 s)'], ['Home', 'go to start'], ['/', 'prompt your agent'], ['⌘Z ⇧⌘Z', 'undo / redo'], ['⌘S', 'save / load scenes'],
@@ -175,7 +175,8 @@ addEventListener('keydown', (e) => {
     1: () => store.set({ gizmo: 'translate', activeHandle: null }), 2: () => store.set({ gizmo: 'rotate', activeHandle: null }), 3: () => store.set({ gizmo: 'scale', activeHandle: null }),
     f: () => viewport.frame(store.state.selection),
     k: () => timeline.keyFromView(),
-    c: () => store.set({ view: store.state.view === 'shot' ? 'free' : 'shot' }),
+    r: () => store.set({ autoKey: !store.state.autoKey }),
+    c: () => { viewport.flushAutoKey(); store.set({ view: store.state.view === 'shot' ? 'free' : 'shot' }); },
     p: () => store.set({ pip: !store.state.pip }),
     m: () => store.set({ snapKeys: !store.state.snapKeys }),
     ',': () => timeline.jumpKey(-1),
@@ -264,8 +265,12 @@ function connect() {
     } catch (e) { error = e.message || String(e); }
     store.post('/api/rpc/result', { id, result, error });
   });
-  es.onerror = () => { $('offline').hidden = false; };
-  es.onopen = () => { $('offline').hidden = true; };
+  let offlineTimer = 0;
+  es.onerror = () => {
+    clearTimeout(offlineTimer);
+    offlineTimer = setTimeout(() => { $('offline').hidden = false; }, 1500);
+  };
+  es.onopen = () => { clearTimeout(offlineTimer); $('offline').hidden = true; };
 }
 connect();
 

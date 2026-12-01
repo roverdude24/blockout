@@ -62,6 +62,20 @@ export function mountTimeline(root, { viewport, exporter }) {
   // Key's caret: preset camera moves (pan, orbit, dolly zoom ...) from the playhead; the popover is mounted below
   const keyCaret = button({ icon: 'chevronDown', title: 'Preset camera moves from the playhead: pan, tilt, orbit, push in, crane, dolly zoom...', onClick: () => moves.toggle() });
   keyCaret.classList.add('tl-keycaret');
+  const autoKeyBtn = button({
+    icon: 'record', kind: 'ghost',
+    title: 'Auto-key mode (R): automatically key camera adjustments in Shot view at the playhead',
+    onClick: () => store.set({ autoKey: !store.state.autoKey }),
+  });
+  autoKeyBtn.classList.add('tl-autokey');
+  let autoKeyFlashTimer = 0;
+  store.on('autokey', () => {
+    autoKeyBtn.classList.remove('is-flash');
+    void autoKeyBtn.offsetWidth;
+    autoKeyBtn.classList.add('is-flash');
+    clearTimeout(autoKeyFlashTimer);
+    autoKeyFlashTimer = setTimeout(() => autoKeyBtn.classList.remove('is-flash'), 450);
+  });
   // Key the selected object where it is now, at the playhead. Once it has a key, dragging it with the
   // gizmo at another time adds the next key, so a move is: key, scrub, drag.
   const objKeyLabel = h('span');
@@ -74,21 +88,35 @@ export function mountTimeline(root, { viewport, exporter }) {
   const easeBtn = h('button.cc-field.tl-ease', { type: 'button', onClick: () => curve.toggle(undefined, 'segment') }, easeGlyph, easeName_, icon('chevronDown'));
   // Lens: sets the selected key's focal length and the free camera's, so the free view looks through the
   // same lens you are keying. With no key selected it sets just the free camera.
-  const lensNum = number({ step: 1, min: 8, max: 300, precision: 0, title: 'Lens (mm, full-frame equivalent): the selected key and the free view', width: 34, onInput: (v) => viewport.setFreeFov(lensToFov(v)), onChange: (v) => {
+  const lensNum = number({ step: 1, min: 8, max: 300, precision: 0, title: 'Lens (mm, full-frame equivalent): the selected key and the free view', width: 34, onInput: (v) => {
+    const fov = lensToFov(v);
+    if (store.state.view === 'shot') {
+      if (store.state.playing) store.set({ playing: false });
+      viewport.shotCam.fov = fov; viewport.shotCam.updateProjectionMatrix();
+      store.set({ camDirty: true });
+    } else viewport.setFreeFov(fov);
+  }, onChange: (v) => {
     const fov = +lensToFov(v).toFixed(3);
+    if (store.state.view === 'shot') {
+      viewport.shotCam.fov = fov; viewport.shotCam.updateProjectionMatrix();
+      if (store.state.autoKey) viewport.commitAutoKey();
+      else if (store.state.key) updateKey({ fov });
+      else store.set({ camDirty: true });
+      return;
+    }
     viewport.setFreeFov(fov);
     if (store.state.key) updateKey({ fov });
   } });
   const lensField = affix(lensNum, 'mm');
   // Roll (Dutch tilt): like Lens, the selected key's and the free view's. In shot view it hand-frames the
-  // shot camera, so K keys it. Hold the right mouse button and press Z / X to roll by hand.
-  // the view takes the roll unless a key drives the shot camera, which then follows the key
-  const rollLive = () => store.state.view === 'free' || store.state.camDirty || !store.state.key;
+  // shot camera, so K keys it (or auto-keys immediately when Auto-key is on). Hold right mouse button + Z / X to roll.
+  const rollLive = () => store.state.view === 'free' || store.state.camDirty || store.state.autoKey || !store.state.key;
   const rollNum = number({ step: 1, min: -180, max: 180, precision: 0, title: 'Roll (degrees): the selected key and the free view', width: 30,
     onInput: (v) => { if (rollLive()) viewport.setRoll(v); },
     onChange: (v) => {
       const live = rollLive();
       if (live) viewport.setRoll(v);
+      if (store.state.view === 'shot' && store.state.autoKey) { viewport.commitAutoKey(); return; }
       if (store.state.key && (store.state.view === 'free' || !live)) updateKey({ roll: v });
     } });
   const rollField = affix(rollNum, '°');
@@ -183,7 +211,7 @@ export function mountTimeline(root, { viewport, exporter }) {
   });
 
   const shots = mountShots();
-  const bar = h('div.tl-bar', {}, prevKeyBtn, playBtn, nextKeyBtn, snapBtn, timeEl, h('span.cc-divider'), viewSeg, pipBtn, keyBtn, keyCaret, lensField, rollField,
+  const bar = h('div.tl-bar', {}, prevKeyBtn, playBtn, nextKeyBtn, snapBtn, timeEl, h('span.cc-divider'), viewSeg, pipBtn, keyBtn, keyCaret, autoKeyBtn, lensField, rollField,
     h('span.cc-spacer'), audioTrack.btn, shotBtn, exportBtn);
 
   // The bar keeps play, the camera and output. The selected key's settings open in a card above that key
@@ -427,10 +455,14 @@ export function mountTimeline(root, { viewport, exporter }) {
   const laneY = () => track.clientHeight - (L ? LANE / 2 : 7); // object keys sit in a lane under the camera keys
   const okeyAt = (x, y) => (y > laneY() - 8 ? okeys().find((k) => Math.abs(xOf(drag?.kind === 'okey' && drag.t0 === k.t ? drag.t : k.t) - x) < 7) : null);
 
-  function seek(t) { store.set({ time: Math.max(0, Math.min(dur(), t)), camDirty: false }); }
+  function seek(t) {
+    viewport.flushAutoKey();
+    store.set({ time: Math.max(0, Math.min(dur(), t)), camDirty: false });
+  }
 
   /** Jump to the previous (-1) or next (+1) camera keyframe on the active shot, pausing and selecting it. */
   function jumpKey(dir) {
+    viewport.flushAutoKey();
     const ks = keys();
     if (!ks.length) return null;
     const eps = 1e-3, cur = store.state.time;
@@ -1112,6 +1144,10 @@ export function mountTimeline(root, { viewport, exporter }) {
     pipBtn.title = store.state.view === 'shot' ? 'Camera preview is shown in Free view (press C)' : 'Camera preview in Free view (P)';
     keyBtn.setActive(store.state.camDirty);
     keyBtn.title = store.state.camDirty ? 'The camera moved: press K to key this framing' : 'Key the current view at the playhead (K)';
+    autoKeyBtn.setActive(!!store.state.autoKey);
+    autoKeyBtn.title = store.state.autoKey
+      ? 'Auto-key ON (R): camera moves in Shot view automatically update or add a keyframe'
+      : 'Auto-key OFF (R): click or press R to auto-key camera adjustments in Shot view';
     shotDur.textContent = tl.duration.toFixed(2);
     shotFps.textContent = fmtFps(tl.fps);
     syncSel();
@@ -1165,7 +1201,7 @@ export function mountTimeline(root, { viewport, exporter }) {
     // the live camera wins while it is being changed by hand (Ctrl/Cmd + scroll, or a hand-framed shot)
     const lensFov = shotView ? (store.state.camDirty ? viewport.shotCam.fov : k ? k.fov : (sampleCamera(store.doc.timeline, store.state.time)?.fov ?? viewport.freeCam.fov)) : viewport.freeCam.fov;
     lensNum.set(Math.round(fovToLens(lensFov)));
-    const lensOff = shotView && !k;
+    const lensOff = shotView && !k && !store.state.autoKey;
     lensField.classList.toggle('is-disabled', lensOff);
     lensNum.disabled = lensOff;
     const roll = shotView ? (store.state.camDirty ? viewport.shotRoll : k ? k.roll : (sampleCamera(store.doc.timeline, store.state.time)?.roll ?? 0)) : viewport.freeRoll;

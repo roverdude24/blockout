@@ -83,6 +83,7 @@ export class Viewport {
         this._applyKeyGizmo();
       }
       if (c.pip || c.view) this._updatePipVisibility();
+      if (c.autoKey || c.view) this.frameEl.classList.toggle('is-autokey', !!store.state.autoKey && store.state.view === 'shot');
       if (c.chat || c.beside) this.layout();
     });
   }
@@ -195,6 +196,9 @@ export class Viewport {
     this.shotOrbit.addEventListener('start', () => {
       if (store.state.playing) store.set({ playing: false });
       store.set({ camDirty: true });
+    });
+    this.shotOrbit.addEventListener('end', () => {
+      if (store.state.view === 'shot' && store.state.autoKey && store.state.camDirty) this.commitAutoKey();
     });
     let saved;
     try { saved = JSON.parse(sessionStorage.getItem('cc-freecam') || 'null'); } catch {}
@@ -706,6 +710,7 @@ export class Viewport {
         if (store.state.playing) store.set({ playing: false });
         cam.fov = fov; cam.updateProjectionMatrix();
         store.set({ camDirty: true });
+        if (store.state.autoKey) this.scheduleAutoKey(250);
       } else {
         this.setFreeFov(fov);
         const id = store.state.key;
@@ -749,7 +754,10 @@ export class Viewport {
     const endLook = () => {
       fly.held = false;
       if (fly.look) { fly.look = false; orbitsOn(); this.canvas.style.cursor = ''; }
-      if (!fly.keys.size) fly.active = false;
+      if (!fly.keys.size) {
+        fly.active = false;
+        if (store.state.view === 'shot' && store.state.autoKey && store.state.camDirty) this.scheduleAutoKey(180);
+      }
     };
     const stop = () => { fly.keys.clear(); endLook(); };
     this._on('pointerdown', (e) => { if (e.button === 2) fly.held = true; });
@@ -770,7 +778,10 @@ export class Viewport {
     addEventListener('keyup', (e) => {
       if (!fly.keys.delete(e.code)) return;
       e.preventDefault();
-      if (!fly.keys.size && !fly.held) fly.active = false;
+      if (!fly.keys.size && !fly.held) {
+        fly.active = false;
+        if (store.state.view === 'shot' && store.state.autoKey && store.state.camDirty) this.scheduleAutoKey(180);
+      }
     }, true);
     // mouse look while flying: turn the aim point around the camera
     addEventListener('pointermove', (e) => {
@@ -1090,6 +1101,44 @@ export class Viewport {
     return { position: cam.position.toArray().map(r3), target: orbit.target.toArray().map(r3), fov: Math.round(cam.fov * 100) / 100, roll: Math.round((shot ? this.shotRoll : this.freeRoll) * 100) / 100, view: shot ? 'shot' : 'free', time: store.state.time };
   }
 
+  /** Debounced auto-key commit (for continuous gestures like fly, roll, or lens wheel). */
+  scheduleAutoKey(ms = 220) {
+    clearTimeout(this._autoKeyTimer);
+    this._autoKeyTimer = setTimeout(() => { this._autoKeyTimer = null; this.commitAutoKey(); }, ms);
+  }
+
+  /** Flush any pending debounced auto-key before jumping playhead or switching views. */
+  flushAutoKey() {
+    if (!this._autoKeyTimer && !(store.state.view === 'shot' && store.state.autoKey && store.state.camDirty)) return null;
+    clearTimeout(this._autoKeyTimer);
+    this._autoKeyTimer = null;
+    return this.commitAutoKey();
+  }
+
+  /** Auto-key the current Shot camera pose at the playhead (snapping to an exact nearby key if snapKeys is on). */
+  async commitAutoKey() {
+    if (!store.doc || store.state.view !== 'shot' || !store.state.autoKey) return null;
+    clearTimeout(this._autoKeyTimer);
+    this._autoKeyTimer = null;
+    const tl = store.doc.timeline, fps = tl.fps || 24;
+    let targetT = store.state.time;
+    if (store.state.snapKeys) {
+      const selK = store.state.key && store.keyById(store.state.key);
+      if (selK && Math.abs(selK.t - targetT) <= 1 / fps + 1e-6) targetT = selK.t;
+      else {
+        const near = tl.keys.find((k) => Math.abs(k.t - targetT) <= 0.5 / fps + 1e-6);
+        if (near) targetT = near.t;
+      }
+    }
+    const p = this.getPose();
+    try {
+      const [r] = await store.op({ op: 'key.add', t: +targetT.toFixed(3), position: p.position, target: p.target, fov: p.fov, roll: p.roll }, 'auto-key camera');
+      store.set({ key: r.id, time: targetT, camDirty: false });
+      store.emit('autokey', { id: r.id, t: targetT, replaced: !!r.replaced });
+      return r;
+    } catch { return null; }
+  }
+
   /** Point the active camera at an object (or the whole set). */
   frame(id) {
     const box = new THREE.Box3();
@@ -1104,7 +1153,10 @@ export class Viewport {
     orbit.target.copy(center);
     cam.position.copy(center).addScaledVector(dir, dist);
     orbit.update();
-    if (store.state.view === 'shot') store.set({ camDirty: true });
+    if (store.state.view === 'shot') {
+      store.set({ camDirty: true });
+      if (store.state.autoKey) this.commitAutoKey();
+    }
   }
 
   /** Where the active camera is focused, on something to stand on: straight below its aim point, the first
@@ -1134,7 +1186,10 @@ export class Viewport {
     const k = 1 - Math.pow(1 - u, 3);
     a.orbit.target.lerpVectors(a.from, a.to, k);
     a.orbit.update();
-    if (u >= 1 || a.orbit !== this.activeOrbit) this.aim = null;
+    if (u >= 1 || a.orbit !== this.activeOrbit) {
+      this.aim = null;
+      if (u >= 1 && store.state.view === 'shot' && store.state.autoKey && store.state.camDirty) this.commitAutoKey();
+    }
   }
 
   // ---------- per frame ----------

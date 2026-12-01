@@ -18,6 +18,7 @@ export const store = {
     activeHandle: null,    // 'in' | 'out' | null: 3D curve tangent handle on the selected key
     snapKeys: true,        // magnetic snap to camera/object keyframes on scrub & viewport key click
     pip: true,             // live Shot camera picture-in-picture preview while in Free view
+    autoKey: false,        // auto-keying mode: camera adjustments in Shot view automatically key at the playhead
     gizmo: 'translate',    // translate | rotate | scale
     camDirty: false,       // shot camera moved by hand since the last key/seek
     agent: false,          // an agent is waiting for prompts
@@ -63,8 +64,8 @@ export const store = {
 };
 
 // Keep runtime state across the auto-reload that happens when the agent edits app code.
-const SAVE = ['time', 'view', 'selection', 'key', 'gizmo', 'loop', 'playAll', 'snapKeys', 'pip'];
-const PREFS = { snapKeys: 'cc-snap-keys', pip: 'cc-pip' };
+const SAVE = ['time', 'view', 'selection', 'key', 'gizmo', 'loop', 'playAll', 'snapKeys', 'pip', 'autoKey'];
+const PREFS = { snapKeys: 'cc-snap-keys', pip: 'cc-pip', autoKey: 'cc-autokey' };
 try {
   for (const [k, lsKey] of Object.entries(PREFS)) {
     const v = localStorage.getItem(lsKey);
