@@ -5,7 +5,7 @@
 // long as the active shot alone (a single-shot export) lines up with that shot. Muted, as the timeline's
 // audio track already plays. The × closes it and brings the chat back.
 
-import { h, button } from './ui/kit.js';
+import { h, button, segmented } from './ui/kit.js';
 import { store } from './store.js';
 import { shotList } from '/core/doc.js';
 
@@ -18,11 +18,20 @@ export function mountBeside(stage) {
   const label = h('div.beside-label');
   const el = h('div.beside', { hidden: true }, video, close, label);
   stage.append(el);
+  // Wipe / Beside shot, under the pair, for a video that carries its original (an upscale)
+  let current = null;
+  const api = { onWipe: null };
+  const views = segmented({ value: 'beside', options: [{ value: 'wipe', label: 'Wipe', icon: 'layers' }, { value: 'beside', label: 'Beside shot', icon: 'columns' }],
+    onChange: (v) => { if (v === 'wipe' && current?.compare) { views.value = 'beside'; api.onWipe?.(current); } } });
+  const switchEl = h('div.cc-panel.view-switch', { hidden: true }, views);
+  stage.append(switchEl);
 
   /** Show a video beside the shot. Reads its size first so the layout can pair it with the frame. */
   let pending = null; // the url being loaded: the latest pick wins over one still loading
   let loaded = null;  // the url the player holds now
-  function show({ url, name }) {
+  function show(file) {
+    const { url, name } = file;
+    current = file;
     if (store.state.beside?.url === url && !pending && loaded === url) { store.set({ view: 'shot', chat: false }); return; }
     if (pending === url) return;
     pending = url;
@@ -32,7 +41,7 @@ export function mountBeside(stage) {
       if (pending !== url) return;
       pending = null; loaded = url;
       const aspect = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 9 / 16;
-      store.set({ beside: { url, name, aspect }, view: 'shot', chat: false });
+      store.set({ beside: { url, name, aspect, compare: !!file.compare }, view: 'shot', chat: false });
       sync(true);
     };
     video.onerror = () => {
@@ -47,7 +56,7 @@ export function mountBeside(stage) {
     video.load();
   }
   function hide() {
-    pending = null; loaded = null;
+    pending = null; loaded = null; current = null;
     if (!store.state.beside) return;
     video.pause();
     video.removeAttribute('src'); video.load();
@@ -84,12 +93,14 @@ export function mountBeside(stage) {
   });
   store.on('doc', () => sync(true));
 
-  return {
+  return Object.assign(api, {
     el, show, hide,
-    /** viewport.layout() calls this with the video's rect, or null to hide it. */
-    place(r) {
+    /** viewport.layout() calls this with the video's rect (or null to hide it) and where the view switch goes. */
+    place(r, at) {
       el.hidden = !r;
       if (r) Object.assign(el.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
+      switchEl.hidden = !(r && at && current?.compare);
+      if (!switchEl.hidden) Object.assign(switchEl.style, { left: `${at.x}px`, top: `${at.y}px` });
     },
-  };
+  });
 }

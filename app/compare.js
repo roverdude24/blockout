@@ -4,7 +4,7 @@
 // the two videos play in step, the after one with sound. Drag to move the line, scroll to zoom where the pointer
 // is, Shift-drag or right-drag to pan; Space plays, ←/→ step a frame, 0 resets the zoom, Esc or × closes it.
 
-import { h, button, icon } from './ui/kit.js';
+import { h, button, icon, segmented } from './ui/kit.js';
 
 export function mountCompare(stage) {
   const vBefore = h('video', { muted: true, playsInline: true, preload: 'auto' });
@@ -27,7 +27,11 @@ export function mountCompare(stage) {
   const resetBtn = button({ label: 'Fit', kind: 'ghost', title: 'Reset the zoom (0)', onClick: () => { setZoom(1, 0, 0); } });
   const closeBtn = button({ icon: 'close', kind: 'ghost', title: 'Close (Esc)', onClick: () => hide() });
   closeBtn.setAttribute('aria-label', 'Close the comparison');
-  const bar = h('div.cc-panel.compare-bar', {}, playBtn, seek, timeEl, zoomEl, resetBtn, closeBtn);
+  // Wipe / Beside shot: the same video beside the shot frame instead (main.js wires onBeside)
+  let afterFile = null;
+  const views = segmented({ value: 'wipe', options: [{ value: 'wipe', label: 'Wipe', icon: 'layers' }, { value: 'beside', label: 'Beside shot', icon: 'columns' }],
+    onChange: (v) => { if (v === 'beside') { views.value = 'wipe'; api.onBeside?.(afterFile); } } });
+  const bar = h('div.cc-panel.compare-bar', {}, views, playBtn, seek, timeEl, zoomEl, resetBtn, closeBtn);
   const el = h('div.compare', { hidden: true, role: 'dialog', 'aria-label': 'Compare videos' }, view, bar);
   stage.append(el);
 
@@ -115,6 +119,8 @@ export function mountCompare(stage) {
 
   /** Open the comparison: before on the left of the line, after on the right. */
   function show({ before: b, after: a, fps: f }) {
+    afterFile = a;
+    views.hidden = !api.onBeside;
     fps = f || 24;
     vBefore.src = b.url; vAfter.src = a.url;
     labelB.textContent = b.label || b.name || 'Before';
@@ -131,5 +137,6 @@ export function mountCompare(stage) {
     cancelAnimationFrame(raf);
     el.hidden = true;
   }
-  return { el, show, hide, place, get open() { return !el.hidden; } };
+  const api = { el, show, hide, place, onBeside: null, get open() { return !el.hidden; } };
+  return api;
 }
