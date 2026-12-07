@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createDoc, applyOps, migrate, PRIMITIVES, shotList, shotTimeline, PERSON_POSES, PERSON_JOINTS, objectHeight, parseJoints, describe } from '../core/doc.js';
+import { createDoc, applyOps, migrate, OPS, EASE_NAMES, MOVE_NAMES, PRIMITIVES, shotList, shotTimeline, PERSON_POSES, PERSON_JOINTS, objectHeight, parseJoints, describe } from '../core/doc.js';
 import { shotBrief, briefText, describeMove, ratioOf, timelineBrief, timelineText } from '../core/brief.js';
 import { findSlots, fillRecipe, listRecipes, BUILTIN } from '../skills/blockout-render/scripts/recipe.mjs';
 import { bezier, sampleCamera, sampleObject, resolveEase, EASES, remapTime, fovToLens, lensToFov, isCut, sweep, splitEase, removeEasePoint, easeName, easeSegments, shudderOffset, keyPositionHandles } from '../core/curves.js';
@@ -169,6 +169,31 @@ test('skill copies for Claude and Codex match the canonical skills', () => {
       for (const f of list(src)) assert.equal(fs.readFileSync(path.join(copy, f), 'utf8'), fs.readFileSync(path.join(src, f), 'utf8'), `${skill}/${f}: run npm run skills:sync`);
     }
   }
+});
+
+test('the skill docs name every op, primitive, ease and camera move the code has', () => {
+  const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+  const api = read('skills/blockout/references/api.md'), skill = read('skills/blockout/SKILL.md');
+  const named = (text, w) => new RegExp(`(^|[^\\w.-])${w.replace('.', '\\.')}($|[^\\w-])`).test(text);
+  const lists = { op: Object.keys(OPS), primitive: Object.keys(PRIMITIVES), ease: EASE_NAMES, move: MOVE_NAMES, pose: Object.keys(PERSON_POSES) };
+  for (const [kind, names] of Object.entries(lists)) for (const n of names) assert.ok(named(api, n), `references/api.md does not mention ${kind} "${n}"`);
+  for (const kind of ['primitive', 'ease', 'move']) for (const n of lists[kind]) assert.ok(named(skill, n), `SKILL.md does not mention ${kind} "${n}"`);
+});
+
+test('ComfyUI client code stays in the blockout-render skill', () => {
+  const files = ['app', 'core', 'server'].flatMap((d) => fs.readdirSync(path.join(ROOT, d), { recursive: true }).filter((f) => /\.m?js$/.test(f)).map((f) => path.join(d, f)));
+  for (const f of [...files, 'bin/canvas.mjs']) {
+    const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
+    assert.doesNotMatch(src, /from\s+['"][^'"]*skills\/|import\(\s*['"][^'"]*skills\/|:8188\b|\/object_info\b|comfy\.org/, `${f}: ComfyUI code belongs in skills/blockout-render`);
+  }
+});
+
+test('controls use design tokens, not raw colours, and every control is registered', () => {
+  const dir = path.join(ROOT, 'app/controls');
+  const files = fs.readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.js') && f !== 'index.js');
+  for (const f of files) assert.doesNotMatch(fs.readFileSync(path.join(dir, f), 'utf8'), /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/, `app/controls/${f}: use the --cc-* tokens (docs/DESIGN.md)`);
+  const index = fs.readFileSync(path.join(dir, 'index.js'), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+  for (const f of files.filter((f) => !f.includes('/') && !f.startsWith('_'))) assert.match(index, new RegExp(`from '\\./${f.replace('.', '\\.')}'`), `app/controls/${f} is not registered in app/controls/index.js`);
 });
 
 test('frame rate defaults to 24 and accepts decimals', () => {

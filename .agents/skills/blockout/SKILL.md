@@ -286,16 +286,7 @@ canvas export                                 # the whole timeline: every shot i
 - `export` renders the whole timeline into one mp4 (`<scene>-<time>.mp4`) at `--fps` or the active shot's fps,
   each shot through its own camera, with the audio running under the cuts (each shot's span of the action).
   `export --shot <id>` renders one shot on its own, named `<scene>-<shot>-<time>.mp4`.
-- The user's key track stacks the shots, one row per shot on the action-time axis
-  (clicking or scrubbing anywhere switches to the shot covering that moment; dragging a bar sideways sets
-  `--start`, up or down reorders; dragging a bar's left or right end retimes the shot, stretching its camera
-  keys, same as `timeline --duration s --retime [--start s]`, and Alt-drag trims it instead; Delete on a clicked bar removes it; Shift or Cmd/Ctrl-click or a Shift-drag box picks
-  several bars, which then move sideways together (one `timeline --start` per shot, one undo step) or delete together;
-  Play all plays through the cuts).
-  They add a shot from the "+ New shot" row under the shots (click = next shot, drag = any span; same as
-  `shot-add --frame [--start s] [--length s]`) or Shift+N, switch with `[` / `]`, move one with Shift+`[` / `]`, and
-  the Export menu has Export full video (the whole timeline), Export shot (the active shot) and Render with Comfy.
-  Canvas prompts carry `shot:` (the active shot) when there are several.
+- Canvas prompts carry `shot:` (the active shot) when there are several.
 
 ## 4b. Save and load versions
 
@@ -366,13 +357,9 @@ Keep listening until the user says to stop.
 ## 7. Adding controls to the canvas
 
 The base UI is intentionally only the timeline. When the user asks for a new control (a slider for
-fog, a lens picker, an object list…), follow `docs/DESIGN.md` in the repo:
-
-1. Copy `app/controls/_template.js` to `app/controls/<id>.js`.
-2. Build it only from `app/ui/kit.js` components; read state from `ctx`, change the scene only through
-   `ctx.op(...)`. New behaviour that needs new data gets a new op in `core/doc.js` (and a CLI flag).
-3. Register it in `app/controls/index.js`. Open tabs reload automatically when `app/` changes.
-4. Run `npm test`, and check the page loads without console errors.
+fog, a lens picker, an object list…), copy `app/controls/_template.js` and follow `docs/DESIGN.md`. Change the
+scene only through `ctx.op(...)`; new data needs a new op in `core/doc.js` and a CLI flag. Run `npm test` and
+check the page loads without console errors.
 
 ## 8. Troubleshooting
 
